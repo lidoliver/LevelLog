@@ -31,9 +31,14 @@ done < <(find "$forever/WTF/Account" -path '*/SavedVariables/Levelzone.lua' -pri
 echo "$moved saved data file(s) copied; the old Levelzone.lua files are kept as a backup."
 
 addons="$forever/Interface/AddOns"
-if [ ! -e "$addons/LevelingJournal" ]; then
-    ln -s "$repo" "$addons/LevelingJournal"
-    echo "linked: Interface/AddOns/LevelingJournal -> $repo"
+# -L as well as -e: a link to a folder that was moved or renamed counts as "there" too.
+if [ -L "$addons/LevelingJournal" ] || [ ! -e "$addons/LevelingJournal" ]; then
+    if [ "$(readlink "$addons/LevelingJournal" 2>/dev/null)" != "$repo" ]; then
+        ln -sfn "$repo" "$addons/LevelingJournal"
+        echo "linked: Interface/AddOns/LevelingJournal -> $repo"
+    fi
+else
+    echo "Interface/AddOns/LevelingJournal is a real folder, not a link: left alone."
 fi
 if [ -L "$addons/Levelzone" ]; then
     rm "$addons/Levelzone"

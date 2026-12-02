@@ -1,21 +1,5 @@
 # Credits
 
-## Borrowing policy
-We do not copy anyone's code, art or text without first checking that its license allows it.
-If we do borrow, we **always** credit it: here, and in a comment at the spot it's used.
-No license means all rights reserved, so we don't copy it. We read it to learn and write our own, or we ask the author.
-
-Each borrowed item gets an entry like this:
-
-```
-### <what we took>
-- Source:  <URL, exact file, commit/version>
-- Author:  <name / handle>
-- License: <SPDX id> (checked <date>)
-- Used in: <our file(s)>
-- Changes: <what we modified>
-```
-
 ## Borrowed code
 *None yet.*
 

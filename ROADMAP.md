@@ -91,4 +91,4 @@
       `LevelingJournalDB`/`LevelingJournalCharDB`, `/lj` with `/lz` kept, book icon
       `INV_Misc_Book_07`). Keybind ids stay `LEVELZONE_*` so bound keys survive.
       `tools/rename-saved-data.sh` moves the saved data and the AddOns link (WoW closed).
-- [ ] Maybe: rename the project folder and the GitHub repo (Oliver)
+- [x] Project folder `~/Projects/LevelingJournal` and GitHub repo `lidoliver/LevelingJournal` renamed (Oliver)

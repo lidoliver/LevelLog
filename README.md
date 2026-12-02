@@ -42,4 +42,4 @@ Requires: QuestieDB. Early development, see [ROADMAP.md](ROADMAP.md).
 - `/lj stats` what you've earned in this zone so far, and your quest pace.
 - `/lj resetstats` forget this character's zone and pace data.
 
-Credits and borrowing policy: [CREDITS.md](CREDITS.md).
+Credits: [CREDITS.md](CREDITS.md).
