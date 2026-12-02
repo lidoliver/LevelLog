@@ -194,7 +194,7 @@ function QuestXP.AskZone(areaId, level)
     end
 end
 
--- Dungeon quests near your level, once the quest index is ready and again as you level.
+-- Dungeon quests near your level, once the quests are warmed up and again as you level.
 local function AskDungeons()
     if not ns.Index.ready then return end
     local level = UnitLevel("player")
@@ -202,7 +202,7 @@ local function AskDungeons()
         if ns.Source.IsDungeon(areaId) then QuestXP.AskZone(areaId, level) end
     end
 end
-ns.On("LZ_INDEX_READY", AskDungeons)
+ns.On("LZ_QUESTS_WARM", AskDungeons) -- after the warm-up, so it doesn't add to it
 ns.On("PLAYER_LEVEL_UP", function() C_Timer.After(1, AskDungeons) end)
 
 ns.AddCommand("xp", "how quest XP on Forever compares to the quest data", function()

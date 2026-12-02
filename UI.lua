@@ -1397,6 +1397,11 @@ ns.On("LZ_INDEX_PROGRESS", function(progress)
 end)
 ns.On("LZ_INDEX_READY", UI.Invalidate)
 
+-- Once the quests are worked out, build the (hidden) window too, so the first open is instant.
+ns.On("LZ_QUESTS_WARM", function()
+    if not frame and ns.Source.lib then Build() end
+end)
+
 -- The Quest log tab follows your progress; Details redraws when a quest's rewards arrive.
 local refreshPending = false
 local function RefreshSoon()

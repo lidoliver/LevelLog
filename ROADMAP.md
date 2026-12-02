@@ -49,6 +49,10 @@
       game; reputation from QuestieDB), objective camp names in the map legend, "< Back" returns
       to the tab you came from.
 - [ ] **Tested in game** (Oliver): Quest log tab and rewards
+- [x] No stutter on first open: quests are worked out in the background after login (4 ms per
+      frame, Quests.WarmUp → LZ_QUESTS_WARM), then the hidden window is built; dungeon XP
+      lookups wait for the warm-up. Offline: one 200 ms freeze → ~53 frames of at most ~9 ms.
+- [ ] **Tested in game** (Oliver): first open is smooth
 
 ## Phase 4: looks (incremental, inspired by Dungeon Journal; Blizzard art only)
 - [x] Step 1: zone banner on the Quests tab (zone map art + name, range, progress), mini map on

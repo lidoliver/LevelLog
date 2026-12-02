@@ -353,5 +353,34 @@ function Quests.InRange(info, playerLevel)
     return info.level > ns.Rules.GrayLevel(playerLevel) and info.reqLevel <= playerLevel + 3
 end
 
+---------------------------------------------------------------------------
+-- Warm-up: the first time a quest is looked at, QuestieDB unpacks its data and we work out its
+-- facts (about 4,800 quests, a noticeable freeze if done all at once when the window opens).
+-- So after login we do it in the background, a few milliseconds per frame, like the index.
+-- When it's done, LZ_QUESTS_WARM fires.
+---------------------------------------------------------------------------
+local WARM_BUDGET_MS = 4
+
+function Quests.WarmUp()
+    local ids = {}
+    for _, zone in pairs(ns.Index.zones) do
+        for _, questId in ipairs(zone.quests) do ids[#ids + 1] = questId end
+    end
+    local done = 0
+    local driver = CreateFrame("Frame")
+    driver:SetScript("OnUpdate", function(self)
+        local start = debugprofilestop()
+        while done < #ids and debugprofilestop() - start < WARM_BUDGET_MS do
+            done = done + 1
+            Quests.Static(ids[done])
+        end
+        if done >= #ids then
+            self:SetScript("OnUpdate", nil)
+            ns.Fire("LZ_QUESTS_WARM")
+        end
+    end)
+end
+ns.On("LZ_INDEX_READY", function() Quests.WarmUp() end)
+
 -- Exposed so the offline tests can clear the cache between runs.
 function Quests._Reset() static = {} end
