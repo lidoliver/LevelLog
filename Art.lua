@@ -1,9 +1,9 @@
--- Levelzone: Art
+-- LevelingJournal: Art
 -- Visual pieces built from Blizzard's own game art (loaded from the game's files by path, atlas
 -- name or file ID, nothing copied into this addon):
 --   * MapView  - a zone's world map, drawn from the same map tiles the world map uses
 --                (C_Map.GetMapArtLayerTextures), as a banner or a small map with markers.
---                Classic-style maps are a blank base plus one overlay image per area. Levelzone
+--                Classic-style maps are a blank base plus one overlay image per area. Leveling Journal
 --                draws them all (fully explored) from Data/MapData.lua, Blizzard's own overlay
 --                table; for maps not in it, only the areas you've explored, like the world map.
 --   * RankBar  - a progress bar in the style of the profession skill bar.

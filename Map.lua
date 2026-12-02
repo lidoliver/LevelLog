@@ -1,4 +1,4 @@
--- Levelzone: Map
+-- LevelingJournal: Map
 -- Where quests start and end: map positions, place names ("Sentinel Hill" instead of an NPC
 -- name), and map pins.
 --   Pins use the game's own map pin (C_Map.SetUserWaypoint), the same one you get from
@@ -190,7 +190,7 @@ function Map.StartPlace(info)
 end
 
 -- Learn place names: when a quest giver talks to you, remember the subzone you're standing in
--- for that NPC. Account-wide, kept in LevelzoneDB.places.
+-- for that NPC. Account-wide, kept in LevelingJournalDB.places.
 local function LearnPlace()
     local guid = UnitGUID("npc")
     if not guid or (issecretvalue and issecretvalue(guid)) then return end
@@ -228,6 +228,33 @@ local function AddSpawns(points, ids, spawnsOf, uiMapID)
             end
         end
     end
+end
+
+-- Spawn points closer than this (in map percent) count as the same camp.
+local CAMP_RADIUS = 6
+
+---Where most of an objective's spawn points are: the subzone at the busiest camp, or its
+---coordinates when that part of the map isn't explored yet.
+---@param points table[] { {x, y} } in map percent, from Map.ObjectivePoints
+---@param uiMapID number
+---@return string? place
+---@return number? x
+---@return number? y
+function Map.ObjectivePlace(points, uiMapID)
+    if not points or #points == 0 then return nil end
+    local best, bestCount = points[1], -1
+    for _, p in ipairs(points) do
+        local near = 0
+        for _, other in ipairs(points) do
+            if (p[1] - other[1]) ^ 2 + (p[2] - other[2]) ^ 2 < CAMP_RADIUS ^ 2 then near = near + 1 end
+        end
+        if near > bestCount then best, bestCount = p, near end
+    end
+    local x, y = best[1], best[2]
+    local mapInfo = C_Map.GetMapInfo(uiMapID)
+    local name = ExploredAreaName(uiMapID, x / 100, y / 100)
+    if name and name ~= (mapInfo and mapInfo.name) then return name, x, y end
+    return ("%.0f, %.0f"):format(x, y), x, y
 end
 
 ---Where a quest's objectives are on one map: mobs to kill, mobs or objects that drop the items,

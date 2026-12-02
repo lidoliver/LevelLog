@@ -1,4 +1,4 @@
--- Levelzone: Chains
+-- LevelingJournal: Chains
 -- The quest chain around one quest: what comes before it, what comes after, in order,
 -- with your progress through it.
 -- Original code.

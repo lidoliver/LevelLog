@@ -1,5 +1,5 @@
--- Levelzone: Core
--- Namespace, event dispatch, saved data and the /lz slash command.
+-- LevelingJournal: Core
+-- Namespace, event dispatch, saved data and the /lj slash command.
 -- Original code. Anything borrowed is credited in CREDITS.md and at the spot it's used.
 
 local ADDON_NAME, ns = ...
@@ -13,7 +13,7 @@ local CHAR_SCHEMA = 1
 
 ---Print to chat with the addon's coloured prefix.
 function ns.Print(...)
-    print("|cff7fd47fLevelzone|r", ...)
+    print("|cff7fd47fLeveling Journal|r", ...)
 end
 
 ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ end)
 -- ADDON_LOADED fires for us, and writes them back on logout or /reload.
 ---------------------------------------------------------------------------
 --
--- LevelzoneDB (account-wide) = {
+-- LevelingJournalDB (account-wide) = {
 --   schema     = 1,
 --   xpToLevel  = { [level] = xp needed to reach level+1, learned from UnitXPMax },
 --   places     = { [npcId] = subzone name where you met that quest giver, e.g. "Goldshire" },
@@ -69,7 +69,7 @@ end)
 --                  sort = { [listKey] = { index = column, ascending = bool } } },
 -- }
 --
--- LevelzoneCharDB (this character) = {
+-- LevelingJournalCharDB (this character) = {
 --   schema        = 1,
 --   zones         = { [areaId] = { seconds, xp, questXP, kills, killXP, quests } },
 --   killGaps      = { seconds between kills (<= 2 min), newest last, at most 100 },
@@ -79,8 +79,8 @@ end)
 ns.On("ADDON_LOADED", function(name)
     if name ~= ADDON_NAME then return end
 
-    LevelzoneDB = LevelzoneDB or {}
-    local db = LevelzoneDB
+    LevelingJournalDB = LevelingJournalDB or {}
+    local db = LevelingJournalDB
     db.schema = db.schema or DB_SCHEMA
     db.xpToLevel = db.xpToLevel or {}
     db.places = db.places or {}
@@ -95,8 +95,8 @@ ns.On("ADDON_LOADED", function(name)
     db.settings.sort = db.settings.sort or {}
     ns.db = db
 
-    LevelzoneCharDB = LevelzoneCharDB or {}
-    local char = LevelzoneCharDB
+    LevelingJournalCharDB = LevelingJournalCharDB or {}
+    local char = LevelingJournalCharDB
     char.schema = char.schema or CHAR_SCHEMA
     char.zones = char.zones or {}
     char.killGaps = char.killGaps or {}
@@ -119,8 +119,8 @@ end)
 ---------------------------------------------------------------------------
 local commands, commandOrder = {}, {}
 
----@param name string    subcommand typed after /lz
----@param help string    one line shown in /lz help
+---@param name string    subcommand typed after /lj
+---@param help string    one line shown in /lj help
 ---@param fn fun(args: string)
 function ns.AddCommand(name, help, fn)
     commands[name] = { help = help, fn = fn }
@@ -129,15 +129,16 @@ end
 
 local function ShowHelp()
     ns.Print(("v%s commands:"):format(ns.version))
-    print("  /lz  open or close the window")
+    print("  /lj  open or close the window")
     for _, name in ipairs(commandOrder) do
-        print(("  /lz %s  %s"):format(name, commands[name].help))
+        print(("  /lj %s  %s"):format(name, commands[name].help))
     end
 end
 
-SLASH_LEVELZONE1 = "/lz"
-SLASH_LEVELZONE2 = "/levelzone"
-SlashCmdList.LEVELZONE = function(msg)
+SLASH_LEVELINGJOURNAL1 = "/lj"
+SLASH_LEVELINGJOURNAL2 = "/levelingjournal"
+SLASH_LEVELINGJOURNAL3 = "/lz" -- the old name, still works
+SlashCmdList.LEVELINGJOURNAL = function(msg)
     local cmd, rest = strtrim(msg or ""):match("^(%S*)%s*(.*)$")
     cmd = cmd:lower()
     if cmd == "" then

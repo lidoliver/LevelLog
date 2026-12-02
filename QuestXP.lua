@@ -1,9 +1,9 @@
--- Levelzone: QuestXP
+-- LevelingJournal: QuestXP
 -- What quests really give on Forever. QuestieDB's XP numbers are classic's, but Forever pays
 -- more for some quests (dungeon quests get a bonus Blizzard has already tuned more than once).
 -- So we read the real reward from the game: quests in your log, the quest giver's window, the
 -- hand-in window, and quests we ask the game about in the background (dungeon quests near
--- your level, the zone and quest you open in Levelzone). A quest we've read uses its real value; any
+-- your level, the zone and quest you open in Leveling Journal). A quest we've read uses its real value; any
 -- other quest is scaled by how far off the data was for the quests we've seen of the same
 -- kind: done inside a dungeon (Quests.Static's inDungeon) or not.
 -- Original code.

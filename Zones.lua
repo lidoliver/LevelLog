@@ -1,4 +1,4 @@
--- Levelzone: Zones
+-- LevelingJournal: Zones
 -- Ranks zones for a level: zone level range, enemy levels, quests you can still do,
 -- the XP they're worth, how long that takes at your pace, and how good a fit it is.
 -- Original code.
@@ -17,14 +17,37 @@ local BAND_WINDOW = 10
 local ENEMY_RATIO = 3
 local ENEMY_MIN_QUESTS = 10
 
-Zones.FIT_ORDER = { good = 1, few = 2, dungeon = 3, low = 4, done = 5 }
+Zones.FIT_ORDER = { good = 1, few = 2, dungeon = 3, later = 4, low = 5, done = 6 }
 Zones.FIT_LABELS = {
     good = "|cff40c040Good|r",
     few = "|cffffd100Few quests|r",
     dungeon = "|cff40c040Your level|r",
     low = "|cff808080Outleveled|r",
     done = "|cff808080Done|r",
+    later = "|cffff9933Back at %d|r",
 }
+
+-- "Later" quests count for a zone up to this many levels above you.
+local LATER_WINDOW = 10
+-- "Back at level X": the level where this many of the later quests are ready (or all, if fewer).
+local BACK_AT_QUESTS = 3
+
+---The Fit label of a zone row ("Back at 32" for zones done for now).
+---@param r table row from Zones.Evaluate
+---@return string
+function Zones.FitLabel(r)
+    if r.fit == "later" then return Zones.FIT_LABELS.later:format(r.backAt or 0) end
+    return Zones.FIT_LABELS[r.fit]
+end
+
+---From the "now" levels of a zone's later quests: when to come back.
+---@param nowLevels integer[]
+---@return integer?
+local function BackAt(nowLevels)
+    if #nowLevels == 0 then return nil end
+    table.sort(nowLevels)
+    return nowLevels[math.min(BACK_AT_QUESTS, #nowLevels)]
+end
 
 ---Whether you marked a dungeon as done (per character).
 ---@param areaId number
@@ -148,16 +171,28 @@ function Zones.Evaluate(level, currentXP)
             and (dungeon and (settings.showDoneDungeons or not (outleveled or markedDone))
                 or (not dungeon and (settings.showOutleveled or not outleveled)))
         local count, questXP, killXP, unknownXP, minutes = 0, 0, 0, 0, 0
+        local later, group, nowLevels = 0, 0, {}
         if listed then
             for _, questId in ipairs(zone.quests) do
                 local info = Quests.Info(questId, level)
-                if info and info.forPlayer and not info.profession and Quests.InRange(info, level) then
+                if info and info.forPlayer and not info.profession and info.level > gray
+                    and info.level <= level + LATER_WINDOW then
                     local status = Quests.Status(info, level)
                     if status ~= "done" and status ~= "skipped" then
-                        count = count + 1
-                        if info.xp then questXP = questXP + info.xp else unknownXP = unknownXP + 1 end
-                        killXP = killXP + info.killXP
-                        minutes = minutes + Tracker.QuestMinutes(info)
+                        -- Dungeons are group content anyway: every quest there counts.
+                        local stage = dungeon and (Quests.InRange(info, level) and "now" or "later")
+                            or Quests.Stage(info, level)
+                        if stage == "now" then
+                            count = count + 1
+                            if info.xp then questXP = questXP + info.xp else unknownXP = unknownXP + 1 end
+                            killXP = killXP + info.killXP
+                            minutes = minutes + Tracker.QuestMinutes(info)
+                        elseif stage == "group" then
+                            group = group + 1
+                        else
+                            later = later + 1
+                            nowLevels[#nowLevels + 1] = Quests.NowLevel(info)
+                        end
                     end
                 end
             end
@@ -177,6 +212,8 @@ function Zones.Evaluate(level, currentXP)
                 fit = "low"
             elseif dungeon then
                 fit = "dungeon"
+            elseif count == 0 and later > 0 then
+                fit = "later" -- done for now: come back at backAt
             elseif count < 4 then
                 fit = "few"
             else
@@ -192,6 +229,9 @@ function Zones.Evaluate(level, currentXP)
                 bandSource = gameBand and "game" or (band == questBand and "quests" or "mobs"),
                 mobBand = mobBand,
                 quests = count,
+                later = later,       -- quests for a later visit (orange/red, or not yet)
+                group = group,       -- elite quests, not counted as solo levelling
+                backAt = BackAt(nowLevels),
                 unknownXP = unknownXP,
                 questXP = questXP,
                 killXP = killXP,
@@ -270,6 +310,7 @@ function Zones.Progress(areaId, level, currentXP)
     local Index, Quests, Rules = ns.Index, ns.Quests, ns.Rules
     local zone = Index.zones[areaId]
     if not zone then return nil end
+    local dungeon = ns.Source.IsDungeon(areaId)
     local facts = ZoneFacts(areaId, zone)
     local band = GameBand(areaId) or (facts.band.inWindow >= 3 and facts.band) or nil
     if not band or not band.low then return nil end
@@ -299,10 +340,23 @@ function Zones.Progress(areaId, level, currentXP)
     local simLevel, simXP = level, currentXP or 0
     local taken = {}
     local questsLeft, xpLeft, killsLeft, grayed, minutesLeft = 0, 0, 0, 0, 0
+    -- Out of zones you only play "now" quests; group ones (and what they unlock) stay undone,
+    -- later ones wait until the simulated level gets there. Dungeons take everything.
+    local function Ready(info)
+        if info.reqLevel > simLevel then return false end
+        if dungeon then return true end
+        if Quests.Stage(info, simLevel) == "now" then return true end
+        -- Its chain waits on a quest done earlier in this same simulation: fine.
+        if info.elite or info.level > simLevel + Quests.NOW_ABOVE then return false end
+        for _, pre in ipairs((Index.Predecessors(info.id))) do
+            if not taken[pre] and not ns.Source.IsDone(pre) and ns.Source.IsForPlayer(pre) then return false end
+        end
+        return true
+    end
     for _ = 1, 3 do
         local progressed = false
         for _, info in ipairs(remaining) do
-            if not taken[info.id] and info.level > Rules.GrayLevel(simLevel) and info.reqLevel <= simLevel then
+            if not taken[info.id] and info.level > Rules.GrayLevel(simLevel) and Ready(info) then
                 taken[info.id] = true
                 progressed = true
                 local baseXP = ns.QuestXP.Base(info)
@@ -321,10 +375,17 @@ function Zones.Progress(areaId, level, currentXP)
         end
         if not progressed then break end
     end
-    local locked = 0
+    local locked, group, nowLevels = 0, 0, {}
     for _, info in ipairs(remaining) do
         if not taken[info.id] then
-            if info.level <= Rules.GrayLevel(simLevel) then grayed = grayed + 1 else locked = locked + 1 end
+            if info.level <= Rules.GrayLevel(simLevel) then
+                grayed = grayed + 1
+            elseif not dungeon and Quests.Stage(info, simLevel) == "group" then
+                group = group + 1
+            else
+                locked = locked + 1
+                nowLevels[#nowLevels + 1] = Quests.NowLevel(info)
+            end
         end
     end
 
@@ -341,7 +402,9 @@ function Zones.Progress(areaId, level, currentXP)
         minutesLeft = minutesLeft,
         finishLevel = simLevel + simXP / Rules.XpToLevel(simLevel),
         grayed = grayed,   -- quests you'll have outlevelled before you get to them
-        locked = locked,   -- quests needing a higher level than you'll reach here
+        locked = locked,   -- quests for a later visit: higher level than you'll reach here
+        group = group,     -- elite quests (and their follow-ups) left for a group
+        backAt = BackAt(nowLevels), -- level to come back at for the later quests
         fraction = total > 0 and done / total or 1,
     }
 end
@@ -375,10 +438,10 @@ function Zones.FormatRow(r)
     return ("%s%s%s  lvl %d-%d, mobs %s, %d quests, ~%s XP in ~%s (%.1f levels)%s  %s"):format(
         r.recommended and "|cff40c040*|r " or "  ", r.name, r.here and " |cff7fd47f(here)|r" or "",
         r.band.low, r.band.high, mobs, r.quests, ns.Short(r.totalXP), ns.Duration(r.minutes),
-        r.levels, rate, Zones.FIT_LABELS[r.fit])
+        r.levels, rate, Zones.FitLabel(r))
 end
 
-ns.AddCommand("zones", "best zones for your level (or: /lz zones 25)", function(args)
+ns.AddCommand("zones", "best zones for your level (or: /lj zones 25)", function(args)
     if not ns.Index.ready then
         ns.Print(("Still indexing QuestieDB (%d%%), try again in a moment."):format(ns.Index.progress * 100))
         return

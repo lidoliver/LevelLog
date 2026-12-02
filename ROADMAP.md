@@ -1,4 +1,4 @@
-# Levelzone roadmap
+# Leveling Journal roadmap
 
 ## Phase 1: data and chat commands (done)
 - [x] Read QuestieDB through its public API (contract check, zone tables, quest XP)
@@ -7,7 +7,7 @@
 - [x] Zone ranking: game/quest/mob level range, quests left, quest + kill XP, time, levels, fit
 - [x] Filter by race/class; mark other-faction zones; dungeons listed separately
 - [x] Tracker: XP and active time per zone, kill vs quest XP, minutes per quest
-- [x] `/lz zones [level]`, `/lz here`, `/lz stats`, `/lz resetstats`
+- [x] `/lj zones [level]`, `/lj here`, `/lj stats`, `/lj resetstats`
 - [x] Tested in game (Oliver, 2026-12-02)
 
 ## Phase 2: the window (built, testing)
@@ -43,6 +43,12 @@
 - [x] Confirmed on Forever (Oliver, 2026-12-02): flight point and map area names work
 - [ ] **Tested in game** (Oliver): Details layout, both pin buttons
 - ~~"Chain of the quest selected in my quest log"~~ dropped: not needed (Oliver)
+- [x] Quest log tab (Oliver, instead of hooking Blizzard's quest log): your quests with level,
+      zone, progress from the game, where to go (objective camp or hand-in), XP, chain step;
+      click = Details. Details: rewards row (money, items, choose-one items with tooltips from the
+      game; reputation from QuestieDB), objective camp names in the map legend, "< Back" returns
+      to the tab you came from.
+- [ ] **Tested in game** (Oliver): Quest log tab and rewards
 
 ## Phase 4: looks (incremental, inspired by Dungeon Journal; Blizzard art only)
 - [x] Step 1: zone banner on the Quests tab (zone map art + name, range, progress), mini map on
@@ -62,10 +68,14 @@
 ## Fixes
 - [x] Quest XP read from the game (QuestXP.lua): QuestieDB's XP is classic's, Forever pays dungeon
       quests a bonus. Real rewards from the quest log, quest giver and hand-in windows; unseen
-      quests scaled by the median ratio for their kind (done in a dungeon or not). `/lz xp`.
+      quests scaled by the median ratio for their kind (done in a dungeon or not). `/lj xp`.
       Also asks the game in the background (RequestLoadQuestByID + GetQuestLogRewardXP, 12/s):
       dungeon quests near your level after login and on level-up, the zone and quest you open.
 - [ ] **Tested in game** (Oliver): quest XP
+- [x] Zone visits: a zone's quests split into now (solo, at most +2 levels), later (orange/red or
+      not yet; "Back at N") and group (elite, and chains waiting on them). Zones tab Fit "Back at
+      31", banner "Done for now", tooltip counts. Dungeons unchanged (all group content).
+- [ ] **Tested in game** (Oliver): zone visits (Hillsbrad after Battle of Hillsbrad step 5)
 - [ ] Maybe: list quests done inside a dungeon but filed under an outdoor zone (65, e.g. The
       Defias Brotherhood) on the dungeon's card too
 - [ ] Maybe: quest-page parchment on the Details tab
@@ -75,3 +85,10 @@
   `/forever/` section; check the exact quest URL format in a browser first.
 - Minimap / Titan Panel button
 - Localised zone/quest text check on non-English clients
+
+## Rename (2026-12-02)
+- [x] Levelzone -> **Leveling Journal** (folder/TOC `LevelingJournal`, saved data
+      `LevelingJournalDB`/`LevelingJournalCharDB`, `/lj` with `/lz` kept, book icon
+      `INV_Misc_Book_07`). Keybind ids stay `LEVELZONE_*` so bound keys survive.
+      `tools/rename-saved-data.sh` moves the saved data and the AddOns link (WoW closed).
+- [ ] Maybe: rename the project folder and the GitHub repo (Oliver)

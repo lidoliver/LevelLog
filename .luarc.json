@@ -7,8 +7,8 @@
   ],
   "workspace.checkThirdParty": false,
   "diagnostics.globals": [
-    "LevelzoneDB",
-    "LevelzoneCharDB",
+    "LevelingJournalDB",
+    "LevelingJournalCharDB",
     "SLASH_LEVELZONE1",
     "SLASH_LEVELZONE2",
     "SlashCmdList",
@@ -26,14 +26,15 @@
     "ScrollUtil",
     "UiMapPoint",
     "OpenWorldMap",
-    "Levelzone",
+    "LevelingJournal",
     "BINDING_NAME_LEVELZONE_TOGGLE",
     "BINDING_NAME_LEVELZONE_QUESTS",
     "CreateVector2D",
     "C_MapExplorationInfo",
     "C_TaxiMap",
     "GetSubZoneText",
-    "strsplit"
+    "strsplit",
+        "ITEM_QUALITY_COLORS"
   ],
   "workspace.ignoreDir": [
     "tools"

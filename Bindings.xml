@@ -1,10 +1,11 @@
-<!-- Levelzone keybinds. The game loads this file by itself (it isn't listed in the .toc) and shows
-     them under Options > Keybindings > Levelzone. Names are set in UI.lua (BINDING_NAME_*). -->
+<!-- Leveling Journal keybinds. The game loads this file by itself (it isn't listed in the .toc) and shows
+     them under Options > Keybindings > Leveling Journal. Names are set in UI.lua (BINDING_NAME_*).
+     The ids keep the old addon name (LEVELZONE_*) so keys bound before the rename keep working. -->
 <Bindings>
-    <Binding name="LEVELZONE_TOGGLE" category="Levelzone">
-        Levelzone.Toggle()
+    <Binding name="LEVELZONE_TOGGLE" category="Leveling Journal">
+        LevelingJournal.Toggle()
     </Binding>
-    <Binding name="LEVELZONE_QUESTS" category="Levelzone">
-        Levelzone.ShowQuests()
+    <Binding name="LEVELZONE_QUESTS" category="Leveling Journal">
+        LevelingJournal.ShowQuests()
     </Binding>
 </Bindings>

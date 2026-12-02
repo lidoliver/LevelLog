@@ -1,4 +1,4 @@
--- Levelzone: Tracker
+-- LevelingJournal: Tracker
 -- Learns from how you actually play, so estimates get better over time:
 --   * time spent and XP earned in each zone (quest XP and kill XP kept apart)
 --     Everything comes from the XP bar (UnitXP), not from chat text: each gain that isn't a

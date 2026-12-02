@@ -1,4 +1,4 @@
--- Levelzone: Index
+-- LevelingJournal: Index
 -- One pass over QuestieDB after login builds the lookups QuestieDB doesn't have:
 --   * which quests belong to each zone (subzones folded into their zone)
 --   * how many enemies of each level live in each zone (weighted by spawn points)

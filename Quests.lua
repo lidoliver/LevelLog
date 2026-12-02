@@ -1,4 +1,4 @@
--- Levelzone: Quests
+-- LevelingJournal: Quests
 -- Everything the UI shows about one quest: level, XP, kills, difficulty, status.
 -- Facts that don't depend on your level are cached per quest; the rest is worked out
 -- for whatever level you're planning for.
@@ -310,6 +310,39 @@ function Quests.Info(questId, playerLevel)
     info.difficulty, info.difficultyLabel = Rules.QuestDifficulty(base, playerLevel)
     info.length, info.lengthLabel = Rules.QuestLength(base)
     return info
+end
+
+-- A quest this many levels above you is still one to do now (yellow); orange and red wait.
+Quests.NOW_ABOVE = 2
+
+---Splits a zone's quests into visits: "now" (solo, fine at this level), "later" (orange or red,
+---or you can't pick it up yet) and "group" (elite enemies: not counted as solo levelling).
+---A quest whose chain waits on a group or later quest you haven't done waits with it.
+---@param info table from Quests.Static / Quests.Info
+---@param level integer
+---@return "now"|"later"|"group"
+function Quests.Stage(info, level, _depth)
+    if info.elite then return "group" end
+    local stage = "now"
+    if info.reqLevel > level or info.level > level + Quests.NOW_ABOVE then stage = "later" end
+    if stage == "now" and (_depth or 0) < 3 then
+        local Source = ns.Source
+        for _, pre in ipairs((ns.Index.Predecessors(info.id))) do
+            local preInfo = not Source.IsDone(pre) and Source.IsForPlayer(pre) and Quests.Static(pre)
+            if preInfo then
+                local preStage = Quests.Stage(preInfo, level, (_depth or 0) + 1)
+                if preStage ~= "now" then return preStage end
+            end
+        end
+    end
+    return stage
+end
+
+---The level at which a "later" quest becomes one to do now.
+---@param info table
+---@return integer
+function Quests.NowLevel(info)
+    return math.max(info.reqLevel, info.level - Quests.NOW_ABOVE)
 end
 
 ---Is this quest worth listing for someone of `playerLevel` (not gray, not far too high)?

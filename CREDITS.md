@@ -21,7 +21,7 @@ Each borrowed item gets an entry like this:
 
 ## Data used at runtime (not copied)
 - **QuestieDB** by the Questie team (code: Logonz; data: Muehe, TheCrux (BreakBB), Drejjmit, Dyaxler,
-  Cheeq, TechnoHunter, Yttrium and many others). Levelzone requires the player to install QuestieDB
+  Cheeq, TechnoHunter, Yttrium and many others). Leveling Journal requires the player to install QuestieDB
   and calls its public API (`LibQuestieDB`, `src/api.lua`) while the game runs: quests, NPCs, items,
   zone tables, quest XP. None of its code or data is copied into this addon.
   Its LICENSE.md: GPL-3.0 for new contributions; older data partly "all rights reserved", which is
@@ -29,7 +29,7 @@ Each borrowed item gets an entry like this:
   https://github.com/Questie/Questie
 - **Drop chances** (read from QuestieDB's support tables, not copied): `QuestieItemDropCorrections`
   (Questie's hand corrections), cmangos data, and Wowhead data that Questie's own scripts collected.
-  Levelzone looks them up in the same order Questie does (corrections, then cmangos, then Wowhead),
+  Leveling Journal looks them up in the same order Questie does (corrections, then cmangos, then Wowhead),
   following the reasoning in the comments of Questie's `Database/DropTables/dropDB.lua` (GPL-3.0).
   We read that file to understand the order; the lookup in `Source.DropChance` is our own code.
 
@@ -52,7 +52,10 @@ Each borrowed item gets an entry like this:
   `MapExplorationDataProvider` tiles and crops them was read for reference); the profession skill
   bar atlases (`Professions-skillbar-bg/-frame/-mask`); `GossipFrame\AvailableQuestIcon` and
   `ActiveQuestIcon`, `RaidFrame\ReadyCheck-Ready`, `TargetingFrame\UI-TargetingFrame-Skull`,
-  the `auctionhouse-icon-favorite` atlas, `Tooltips\UI-Tooltip-Border`. How Blizzard's
+  the `auctionhouse-icon-favorite` atlas, `Tooltips\UI-Tooltip-Border`, `Common\WhiteIconFrame`,
+  `Icons\INV_Misc_Book_07` (the addon's icon in the AddOns list and the window portrait; picked to
+  differ from Dungeon Journal's `INV_Misc_Book_09`)
+  (reward item border, tinted by quality); reward item icons from the game per item. How Blizzard's
   `ProfessionsRankBarTemplate` layers its bar was read for reference; `Art.lua` is our own code.
 
 - **WoW Forever client tables** (Blizzard's game data), build 1.60.1.71139, as exported by
@@ -61,7 +64,7 @@ Each borrowed item gets an entry like this:
   `Data/MapData.lua`: every map area overlay (fully explored maps) and each dungeon's loading
   screen. Approved by Oliver as a source (2026-12-02). A few loading screen files were
   downloaded from wago.tools once to measure where the picture sits in them (the crop in
-  `Art.LoadingScreenCrop`); no image files are included in Levelzone. Leatrix Maps' reveal data was *not*
+  `Art.LoadingScreenCrop`); no image files are included in Leveling Journal. Leatrix Maps' reveal data was *not*
   used: it has no license.
 
 ## Inspiration

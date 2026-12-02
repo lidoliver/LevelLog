@@ -1,4 +1,4 @@
--- Levelzone: UI
+-- LevelingJournal: UI
 -- The main window: a Blizzard-style frame with three tabs.
 --   Zones    - every zone that fits the chosen level. Click one to see its quests.
 --   Dungeons - dungeons for the chosen level. Right-click one to mark it done.
@@ -19,9 +19,9 @@ ns.UI = UI
 local WIDTH, HEIGHT = 820, 520
 local ROW_HEIGHT = 18
 local COL_GAP = 6
-local MAP_ICON = "Interface\\Icons\\INV_Misc_Map_01"
+local JOURNAL_ICON = "Interface\\Icons\\INV_Misc_Book_07" -- same as the AddOns list icon (.toc)
 
-local TAB_ZONES, TAB_DUNGEONS, TAB_QUESTS, TAB_DETAILS = 1, 2, 3, 4
+local TAB_ZONES, TAB_DUNGEONS, TAB_QUESTS, TAB_LOG, TAB_DETAILS = 1, 2, 3, 4, 5
 
 local frame                 -- created on first open
 local state = {
@@ -234,7 +234,7 @@ local function FormatZone(r)
         ns.Duration(r.minutes),
         rate,
         ("%.1f"):format(r.levels),
-        ns.Zones.FIT_LABELS[r.fit],
+        ns.Zones.FitLabel(r),
     }
 end
 
@@ -253,7 +253,14 @@ local function ZoneTooltip(owner, r)
         GameTooltip:AddDoubleLine("Enemies", ("%d-%d, mostly %d, %d%% elite"):format(
             r.mobBand.low, r.mobBand.high, r.mobBand.median, r.mobBand.eliteShare * 100 + 0.5), 1, 1, 1, 1, 1, 1)
     end
-    GameTooltip:AddDoubleLine("Quests left for you", tostring(r.quests), 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine(r.dungeon and "Quests left for you" or "Quests to do now", tostring(r.quests), 1, 1, 1, 1, 1, 1)
+    if (r.later or 0) > 0 then
+        GameTooltip:AddDoubleLine("For a later visit", ("%d (back at level %d)"):format(r.later, r.backAt or 0),
+            1, 1, 1, 1, 0.6, 0.2)
+    end
+    if (r.group or 0) > 0 then
+        GameTooltip:AddDoubleLine("Elite, for a group", tostring(r.group), 1, 1, 1, 1, 1, 1)
+    end
     GameTooltip:AddDoubleLine("Quest XP", ns.Short(r.questXP), 1, 1, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine("Kill XP from objectives", "~" .. ns.Short(r.killXP), 1, 1, 1, 1, 1, 1)
     if r.unknownXP > 0 then
@@ -364,7 +371,7 @@ local function FillCard(card, r)
         ns.Duration(r.minutes)))
     local rate = r.measuredXpPerHour and Color("7fd47f", ns.Short(r.measuredXpPerHour) .. " XP/h (yours)")
         or (ns.Short(r.xpPerHour) .. " XP/h")
-    card.fit:SetText(("%s  |  +%.1f levels  |  %s"):format(ns.Zones.FIT_LABELS[r.fit], r.levels, rate))
+    card.fit:SetText(("%s  |  +%.1f levels  |  %s"):format(ns.Zones.FitLabel(r), r.levels, rate))
 
     local border = (r.here and CARD_BORDER_HERE) or (r.recommended and CARD_BORDER_RECOMMENDED) or CARD_BORDER
     card:SetBackdropBorderColor(border[1], border[2], border[3], 1)
@@ -662,12 +669,113 @@ local function FillProgress(box, areaId, p, nextRows)
     box.range:SetText(("Level %d-%d"):format(p.band.low, p.band.high))
     box.bar:SetProgress(p.fraction, ("%d of %d quests done (%.0f%%)"):format(p.done, p.total, p.fraction * 100))
     local after = nextZone and ("  |  Then: |cffffffff%s|r"):format(nextZone.name) or ""
-    if p.questsLeft == 0 then
-        box.detail:SetText("Nothing worth doing left here" .. after)
+    local extra = {}
+    if p.locked > 0 and p.backAt then extra[#extra + 1] = ("%d later (level %d+)"):format(p.locked, p.backAt) end
+    if p.group > 0 then extra[#extra + 1] = ("%d elite"):format(p.group) end
+    local extraText = #extra > 0 and ("  |  " .. table.concat(extra, ", ")) or ""
+    if p.questsLeft == 0 and p.locked > 0 and p.backAt then
+        box.detail:SetText(("|cffff9933Done for now:|r back at level %d for %d quests%s%s"):format(
+            p.backAt, p.locked, p.group > 0 and (", %d elite"):format(p.group) or "", after))
+    elseif p.questsLeft == 0 then
+        box.detail:SetText("Nothing worth doing left here" .. extraText .. after)
     else
-        box.detail:SetText(("~%s XP and ~%s left (%d quests)  |  You'll be level %d when done%s"):format(
-            ns.Short(p.xpLeft), ns.Duration(p.minutesLeft), p.questsLeft, math.floor(p.finishLevel), after))
+        box.detail:SetText(("~%s XP and ~%s left (%d quests)  |  Level %d when done%s%s"):format(
+            ns.Short(p.xpLeft), ns.Duration(p.minutesLeft), p.questsLeft, math.floor(p.finishLevel), extraText, after))
     end
+end
+
+---------------------------------------------------------------------------
+-- Quest log tab: the quests you have, how far along you are and where to go next.
+---------------------------------------------------------------------------
+local LOG_COLUMNS = {
+    { title = "Lvl", width = 30, justify = "CENTER", sort = function(q) return q.level or 0 end },
+    { title = "Quest", width = 190, sort = function(q) return q.name end },
+    { title = "Zone", width = 110, sort = function(q) return q.zoneName end },
+    { title = "Progress", width = 96, descFirst = true, sort = function(q) return q.progress end },
+    { title = "Go to", width = 150, sort = function(q) return q.goTo end },
+    { title = "XP", width = 46, justify = "RIGHT", descFirst = true, sort = function(q) return q.xp or 0 end },
+    { title = "Chain", width = 70, justify = "CENTER", sort = function(q) return q.chainLeft or 0 end },
+}
+
+local goToCache = {} -- [questId] = where its objectives are (doesn't change)
+
+---Where to go for a quest you have: the hand-in when it's complete, else the objectives' camp.
+local function GoTo(q, complete)
+    if q.unknown then return "?" end
+    if complete then
+        local finish = ns.Map.QuestEnd(q)
+        return finish and ("Hand in: " .. (ns.Map.PlaceName(finish))) or "Hand in: ?"
+    end
+    local cached = goToCache[q.id]
+    if cached then return cached end
+    local place = q.zone and ns.Source.ZoneName(q.zone) or "?"
+    local uiMapID = q.zone and ns.Map.UiMapFor(q.zone)
+    if uiMapID then
+        for _, objective in ipairs(ns.Map.ObjectivePoints(q, uiMapID)) do
+            local name = ns.Map.ObjectivePlace(objective.points, uiMapID)
+            if name then
+                place = name
+                break
+            end
+        end
+    end
+    goToCache[q.id] = place
+    return place
+end
+
+---Your quest log as rows: QuestieDB's facts where it knows the quest, the game's progress.
+local function LogRows(level)
+    local rows = {}
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+        local entry = C_QuestLog.GetInfo(i)
+        if entry and not entry.isHeader and not entry.isHidden and entry.questID then
+            local id = entry.questID
+            local q = ns.Quests.Info(id, level)
+            if q then
+                q.status = ns.Quests.Status(q, level)
+            else
+                q = { id = id, name = entry.title or ("Quest " .. id), level = entry.level, unknown = true }
+            end
+            q.zoneName = q.zone and ns.Source.ZoneName(q.zone) or ""
+            local complete = C_QuestLog.IsComplete(id)
+            local have, need = 0, 0
+            for _, o in ipairs(C_QuestLog.GetQuestObjectives(id) or {}) do
+                local required = o.numRequired or 0
+                if required > 0 then
+                    have, need = have + math.min(o.numFulfilled or 0, required), need + required
+                else
+                    have, need = have + (o.finished and 1 or 0), need + 1
+                end
+            end
+            q.complete = complete
+            q.progress = complete and 1 or (need > 0 and have / need or 0)
+            q.progressText = complete and Color("40c040", "Ready to hand in")
+                or (need > 0 and ("%d/%d (%d%%)"):format(have, need, q.progress * 100)) or "-"
+            q.goTo = GoTo(q, complete)
+            if not q.unknown then
+                local chain = ns.Chains.Build(id, level)
+                if chain.length > 1 then
+                    q.chainText = ("%d of %d"):format(chain.position, chain.length)
+                    q.chainLeft = chain.length - chain.position
+                end
+            end
+            rows[#rows + 1] = q
+        end
+    end
+    return rows
+end
+
+local function FormatLogQuest(q)
+    local level = PlanLevel()
+    return {
+        q.level and ns.Rules.Colorize(level, q.level, tostring(q.level)) or "?",
+        q.unknown and Color("a0a0a0", q.name) or q.name,
+        q.zoneName,
+        q.progressText,
+        q.goTo,
+        q.xp and ns.Short(q.xp) or "?",
+        q.chainText or Color("808080", "-"),
+    }
 end
 
 ---------------------------------------------------------------------------
@@ -702,6 +810,85 @@ local function FormatChainStep(q)
         q.xp and ns.Short(q.xp) or "?",
         StatusText(q),
     }
+end
+
+local REWARD_ICON = 22
+
+local function RewardButton(d, i)
+    local b = d.rewardButtons[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, d.content)
+    b:SetSize(REWARD_ICON, REWARD_ICON)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.border = b:CreateTexture(nil, "OVERLAY")
+    b.border:SetTexture("Interface\\Common\\WhiteIconFrame")
+    b.border:SetAllPoints()
+    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.count:SetPoint("BOTTOMRIGHT", -1, 1)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if self.itemID then GameTooltip:SetItemByID(self.itemID) else GameTooltip:SetText(self.name or "?") end
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", HideTooltip)
+    d.rewardButtons[i] = b
+    return b
+end
+
+local function RewardText(d, i)
+    local t = d.rewardTexts[i]
+    if t then return t end
+    t = d.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    d.rewardTexts[i] = t
+    return t
+end
+
+---The rewards row: money, items, "Choose one:" items, reputation. Hover an item for its tooltip.
+local function FillRewards(d, questId)
+    local r = ns.Rewards.Get(questId)
+    for _, b in ipairs(d.rewardButtons) do b:Hide() end
+    for _, t in ipairs(d.rewardTexts) do t:Hide() end
+    local buttons, texts, prev = 0, 0, d.rewardsLabel
+    local function Place(region, gap)
+        region:ClearAllPoints()
+        region:SetPoint("LEFT", prev, "RIGHT", gap, 0)
+        region:Show()
+        prev = region
+    end
+    local function Text(s)
+        texts = texts + 1
+        local t = RewardText(d, texts)
+        t:SetText(s)
+        Place(t, 10)
+    end
+    local function Item(item)
+        buttons = buttons + 1
+        local b = RewardButton(d, buttons)
+        b.itemID, b.name = item.itemID, item.name
+        b.icon:SetTexture(item.texture or (item.itemID and C_Item.GetItemIconByID(item.itemID))
+            or "Interface\\Icons\\INV_Misc_QuestionMark")
+        b.count:SetText(item.count and item.count > 1 and item.count or "")
+        local quality = item.quality or (item.itemID and C_Item.GetItemQualityByID(item.itemID))
+        local color = quality and ITEM_QUALITY_COLORS[quality]
+        b.border:SetShown(color ~= nil and quality >= 2)
+        if color then b.border:SetVertexColor(color.r, color.g, color.b) end
+        Place(b, buttons == 1 and 10 or 4)
+    end
+    if r.money > 0 then Text(GetMoneyString(r.money, true)) end
+    for _, item in ipairs(r.items) do Item(item) end
+    if #r.choices > 0 then
+        Text("Choose one:")
+        for _, item in ipairs(r.choices) do Item(item) end
+    end
+    for _, rep in ipairs(r.reputation) do
+        Text(Color("80c0ff", ("%+d %s"):format(rep.value, rep.name)))
+    end
+    if not r.loaded and buttons == 0 and r.money == 0 then
+        Text(Color("808080", "Money and items: asking the game..."))
+    elseif buttons == 0 and texts == 0 then
+        Text(Color("808080", "Only XP"))
+    end
 end
 
 ---Show one quest on the Details tab.
@@ -759,7 +946,12 @@ local function FillDetails(questId)
             local color = OBJECTIVE_COLORS[(i - 1) % #OBJECTIVE_COLORS + 1]
             d.map:AddDots(objective.points, color[1], color[2], color[3])
             local name = objective.name
-            if objective.elsewhere then name = name .. " |cffa0a0a0(other zone)|r" end
+            local place = ns.Map.ObjectivePlace(objective.points, uiMapID)
+            if objective.elsewhere then
+                name = name .. " |cffa0a0a0(other zone)|r"
+            elseif place then
+                name = name .. " |cffa0a0a0- " .. place .. "|r"
+            end
             legend[#legend + 1] = ns.Art.DotIcon(color[1], color[2], color[3]) .. " " .. name
         end
         d.mapLegend:SetText(table.concat(legend, "\n"))
@@ -791,6 +983,8 @@ local function FillDetails(questId)
     end
     d.objectives:SetText(table.concat(lines, "\n"))
 
+    FillRewards(d, questId)
+
     local chain = ns.Chains.Build(questId, level)
     for i, step in ipairs(chain.steps) do step.index = i end
     if chain.length <= 1 then
@@ -812,6 +1006,7 @@ end
 
 local function ShowDetails(questId)
     state.quest = questId
+    if state.tab ~= TAB_DETAILS then state.back = state.tab end
     state.tab = TAB_DETAILS
     PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
     UI.Refresh()
@@ -833,8 +1028,8 @@ local function CreateDetails(parent)
     d.title:SetPoint("RIGHT", c, "RIGHT", -140, 0)
     d.title:SetJustifyH("LEFT")
 
-    local back = CreateSmallButton(c, "< Quests", 90, function()
-        state.tab = TAB_QUESTS
+    local back = CreateSmallButton(c, "< Back", 90, function()
+        state.tab = state.back or TAB_QUESTS
         UI.Refresh()
     end)
     back:SetPoint("TOPRIGHT", -12, -8)
@@ -890,8 +1085,14 @@ local function CreateDetails(parent)
     d.objectives:SetSpacing(2)
     d.objectives:SetMaxLines(6)
 
+    -- Rewards row, under the map.
+    d.rewardsLabel = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    d.rewardsLabel:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -(38 + DETAIL_MAP_HEIGHT + 20))
+    d.rewardsLabel:SetText("Rewards:")
+    d.rewardButtons, d.rewardTexts = {}, {}
+
     d.chainHeading = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    d.chainHeading:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -(38 + DETAIL_MAP_HEIGHT + 18))
+    d.chainHeading:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -(38 + DETAIL_MAP_HEIGHT + 46))
     d.chainHeading:SetPoint("RIGHT", c, "RIGHT", -12, 0)
     d.chainHeading:SetJustifyH("LEFT")
 
@@ -952,6 +1153,7 @@ function UI.Refresh()
     frame.viewToggle:SetText(cards and "List view" or "Card view")
     frame.questBox:SetShown(state.tab == TAB_QUESTS)
     frame.details:SetShown(state.tab == TAB_DETAILS)
+    frame.logList:SetShown(state.tab == TAB_LOG)
     frame.outleveledCheck:SetShown(state.tab == TAB_ZONES)
     frame.doneDungeonsCheck:SetShown(state.tab == TAB_DUNGEONS)
     frame.doneCheck:SetShown(state.tab == TAB_QUESTS)
@@ -972,6 +1174,10 @@ function UI.Refresh()
             local target = cards and frame.zoneCards or frame.zoneList
             target:SetRows(rows, "No zones with quests for this level.")
         end
+    elseif state.tab == TAB_LOG then
+        local rows = LogRows(level)
+        frame.heading:SetText(("Quest log: %d quests"):format(#rows))
+        frame.logList:SetRows(rows, "Your quest log is empty.")
     elseif state.tab == TAB_DETAILS then
         ns.QuestXP.Ask(state.quest)
         FillDetails(state.quest)
@@ -1026,7 +1232,7 @@ end
 -- Building the window (once, on first open)
 ---------------------------------------------------------------------------
 local function Build()
-    frame = CreateFrame("Frame", "LevelzoneFrame", UIParent, "ButtonFrameTemplate")
+    frame = CreateFrame("Frame", "LevelingJournalFrame", UIParent, "ButtonFrameTemplate")
     frame:SetSize(WIDTH, HEIGHT)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("HIGH")
@@ -1037,10 +1243,10 @@ local function Build()
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame:SetTitle("Levelzone")
-    frame:SetPortraitToAsset(MAP_ICON)
+    frame:SetTitle("Leveling Journal")
+    frame:SetPortraitToAsset(JOURNAL_ICON)
     frame:Hide()
-    tinsert(UISpecialFrames, "LevelzoneFrame") -- Escape closes it
+    tinsert(UISpecialFrames, "LevelingJournalFrame") -- Escape closes it
 
     -- Top bar: heading, level picker, filters.
     frame.heading = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1121,12 +1327,23 @@ local function Build()
         onEnter = QuestTooltip,
         onClick = function(q) ShowDetails(q.id) end,
     })
+    frame.logList = CreateList(frame.Inset, "log", LOG_COLUMNS, {
+        format = FormatLogQuest,
+        onEnter = function(owner, q) if not q.unknown then QuestTooltip(owner, q) end end,
+        onClick = function(q)
+            if q.unknown then
+                ns.Print(("%s isn't in QuestieDB's data, so there are no details for it."):format(q.name))
+            else
+                ShowDetails(q.id)
+            end
+        end,
+    })
     frame.details = CreateDetails(frame.Inset)
 
     -- Tabs under the frame, like Blizzard's windows.
-    local tabNames = { "Zones", "Dungeons", "Quests", "Details" }
+    local tabNames = { "Zones", "Dungeons", "Quests", "Quest log", "Details" }
     for i, name in ipairs(tabNames) do
-        local tab = CreateFrame("Button", "LevelzoneFrameTab" .. i, frame, "PanelTabButtonTemplate")
+        local tab = CreateFrame("Button", "LevelingJournalFrameTab" .. i, frame, "PanelTabButtonTemplate")
         tab:SetID(i)
         tab:SetText(name)
         tab:SetScript("OnClick", function(self) SetTab(self:GetID()) end)
@@ -1179,6 +1396,23 @@ ns.On("LZ_INDEX_PROGRESS", function(progress)
     end
 end)
 ns.On("LZ_INDEX_READY", UI.Invalidate)
+
+-- The Quest log tab follows your progress; Details redraws when a quest's rewards arrive.
+local refreshPending = false
+local function RefreshSoon()
+    if refreshPending then return end
+    refreshPending = true
+    C_Timer.After(0.5, function()
+        refreshPending = false
+        UI.Refresh()
+    end)
+end
+ns.On("QUEST_LOG_UPDATE", function()
+    if frame and frame:IsShown() and state.tab == TAB_LOG then RefreshSoon() end
+end)
+ns.On("LZ_REWARDS_LOADED", function(questId)
+    if frame and frame:IsShown() and state.tab == TAB_DETAILS and state.quest == questId then RefreshSoon() end
+end)
 for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
     "ZONE_CHANGED_NEW_AREA", "LZ_QUEST_XP_LEARNED" }) do
     ns.On(event, function()
@@ -1196,12 +1430,14 @@ ns.AddCommand("quests", "open the window on the quests of this zone", UI.ShowQue
 
 ---------------------------------------------------------------------------
 -- Keybinds (Bindings.xml). Key bindings run in the global environment, so they need a
--- global to call; this small table is Levelzone's only global besides its saved data.
+-- global to call; this small table is Leveling Journal's only global besides its saved data.
 ---------------------------------------------------------------------------
-BINDING_NAME_LEVELZONE_TOGGLE = "Open / close Levelzone"
+-- The binding ids keep the addon's old name (Levelzone) on purpose: keys are saved by id, so
+-- renaming them would drop keys people already bound.
+BINDING_NAME_LEVELZONE_TOGGLE = "Open / close Leveling Journal"
 BINDING_NAME_LEVELZONE_QUESTS = "Quests in this zone"
 
-Levelzone = {
+LevelingJournal = {
     Toggle = function() UI.Toggle() end,
     ShowQuests = function() UI.ShowQuestsHere() end,
 }

@@ -1,4 +1,4 @@
--- Levelzone: Source
+-- LevelingJournal: Source
 -- The only file that talks to QuestieDB. Everything else asks this file, so if
 -- QuestieDB's API changes, this is the one place to fix.
 --

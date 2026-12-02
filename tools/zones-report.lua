@@ -1,6 +1,6 @@
 -- Offline report: ranks zones at several levels using the real installed QuestieDB.
 -- Run: QDB=<QuestieDB folder> luajit tools/zones-report.lua   (FACTION=Horde for Horde)
--- Loads Levelzone's logic files offline on top of the QuestieDB harness, with WoW API stubs.
+-- Loads Leveling Journal's logic files offline on top of the QuestieDB harness, with WoW API stubs.
 local here = arg[0]:match("^(.*)/") or "."
 package.path = here .. "/?.lua;" .. package.path
 dofile(here .. "/qdb.lua")
@@ -8,7 +8,10 @@ local enumNames = {}
 local Lib = _G.LibQuestieDB
 for k, v in pairs(Lib.Enum.zoneIDs) do enumNames[v] = k end
 C_Map = { GetAreaInfo = function(a) return enumNames[a] end, GetBestMapForUnit = function() return nil end, GetMapInfo = function() return nil end }
-C_QuestLog = { IsQuestFlaggedCompleted = function() return false end, GetLogIndexForQuestID = function() return nil end }
+C_QuestLog = { IsQuestFlaggedCompleted = function() return false end, GetLogIndexForQuestID = function() return nil end,
+  RequestLoadQuestByID = function() end }
+GetQuestLogRewardXP = function() return 0 end
+UnitLevel = UnitLevel or function() return 1 end -- QuestXP asks about dungeon quests once the index is built
 UnitRace = function() if os.getenv("FACTION") == "Horde" then return "Orc", "Orc", 2 end return "Human", "Human", 1 end
 UnitClass = function() return "Warrior", "WARRIOR", 1 end
 GetMaxPlayerLevel = function() return 60 end
@@ -18,7 +21,7 @@ SlashCmdList = {}
 local ns = {}
 local dir = here .. "/../"
 for _, f in ipairs({"Core.lua","Source.lua","Rules.lua","Index.lua","Quests.lua","QuestXP.lua","Tracker.lua","Zones.lua","Map.lua"}) do
-  assert(loadfile(dir .. f))("Levelzone", ns)
+  assert(loadfile(dir .. f))("LevelingJournal", ns)
 end
 ns.db = { xpToLevel = {}, settings = {}, questXP = {} }
 ns.char = { zones = {}, killGaps = {}, dungeonsDone = {} }
