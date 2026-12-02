@@ -17,10 +17,10 @@ strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 SlashCmdList = {}
 local ns = {}
 local dir = here .. "/../"
-for _, f in ipairs({"Core.lua","Source.lua","Rules.lua","Index.lua","Quests.lua","Tracker.lua","Zones.lua"}) do
+for _, f in ipairs({"Core.lua","Source.lua","Rules.lua","Index.lua","Quests.lua","Tracker.lua","Zones.lua","Map.lua"}) do
   assert(loadfile(dir .. f))("Levelzone", ns)
 end
-ns.db = { xpToLevel = {}, settings = { showDungeons = true } }
+ns.db = { xpToLevel = {}, settings = {} }
 ns.char = { zones = {}, accepted = {}, questMinutes = {} }
 assert(ns.Source.Init())
 local t0 = os.clock(); ns.Index.Start(true); print(("index built in %.2fs"):format(os.clock() - t0))

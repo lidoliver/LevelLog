@@ -15,7 +15,10 @@ local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 local DEFAULT_OBJECTIVE_COUNT = 8
 -- Item objective with no known drop chance: assume each item takes this many kills.
 local KILLS_PER_ITEM_GUESS = 1.5
--- Very low drop chances in the data are usually noise; don't let one turn into 500 kills.
+-- Below this drop chance an item is a "rare drop": you find it, buy it or skip the quest, you
+-- don't farm it. Rare drops are shown but not counted in kills, XP or time.
+local RARE_DROP_CHANCE = 0.05
+-- Even common drops: don't let one objective turn into more than this many kills.
 local MAX_KILLS_PER_OBJECTIVE = 150
 
 local static = {} -- [questId] = facts that never change
@@ -55,11 +58,18 @@ local function CountFor(text, name)
     return token and ToCount(token) or nil
 end
 
+-- Words after which a number is a name, not a count ("Page 18", "Chapter 2").
+local NOT_A_COUNT_AFTER = { page = true, pages = true, chapter = true, level = true, part = true }
+
 ---All the counts in the objective text, summed.
 local function TextTotal(text)
-    local total = 0
+    local total, previous = 0, nil
     for token in text:gmatch("(%w+)") do
-        total = total + (ToCount(token) or 0)
+        if not (previous and NOT_A_COUNT_AFTER[previous]) then
+            total = total + (ToCount(token) or 0)
+        end
+        -- "Pages 18, 20 and 21": stay in "page" mode over the list.
+        if not (tonumber(token) or token == "and" or token == "or") then previous = token end
     end
     return total
 end
@@ -171,6 +181,8 @@ function Quests.Static(questId)
     local matchedSum, unmatched = 0, 0
     for _, o in ipairs(list) do
         o.count = CountFor(text, o.name)
+        -- Numbered items ("Green Hills of Stranglethorn - Page 18") are unique: one each.
+        if not o.count and o.name and o.name:find("%d") then o.count = 1 end
         if o.count then matchedSum = matchedSum + o.count else unmatched = unmatched + 1 end
     end
     if unmatched > 0 then
@@ -189,7 +201,7 @@ function Quests.Static(questId)
     end
 
     -- Turn every objective into kills, with the level of what you kill.
-    local kills, levelSum, levelCount, elite, guessed = 0, 0, 0, false, false
+    local kills, levelSum, levelCount, elite, guessed, rare = 0, 0, 0, false, false, false
     for _, o in ipairs(list) do
         local level
         if o.kind == "kill" then
@@ -202,6 +214,8 @@ function Quests.Static(questId)
             if target then
                 o.chance, o.source = target.chance, target.source
                 o.kills = min(ceil(o.count / target.chance), MAX_KILLS_PER_OBJECTIVE)
+                o.rare = target.chance < RARE_DROP_CHANCE
+                if o.rare then rare = true end
                 level = target.level
                 if target.elite then elite = true end
             else
@@ -212,13 +226,14 @@ function Quests.Static(questId)
             end
         end
         if o.countGuessed then guessed = true end
-        kills = kills + o.kills
+        if not o.rare then kills = kills + o.kills end
         if level then levelSum, levelCount = levelSum + level, levelCount + 1 end
     end
 
     info.objectives = list
     info.kills = kills
     info.killsGuessed = guessed
+    info.rareDrops = rare
     info.elite = elite
     info.targetLevel = levelCount > 0 and levelSum / levelCount or nil
 

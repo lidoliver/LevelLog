@@ -63,7 +63,9 @@ end)
 -- LevelzoneDB (account-wide) = {
 --   schema     = 1,
 --   xpToLevel  = { [level] = xp needed to reach level+1, learned from UnitXPMax },
---   settings   = { showDone = false, showDungeons = true },
+--   places     = { [npcId] = subzone name where you met that quest giver, e.g. "Goldshire" },
+--   settings   = { showDone, showDoneDungeons, showOutleveled,
+--                  sort = { [listKey] = { index = column, ascending = bool } } },
 -- }
 --
 -- LevelzoneCharDB (this character) = {
@@ -71,6 +73,7 @@ end)
 --   zones         = { [areaId] = { seconds, xp, questXP, kills, killXP, quests } },
 --   accepted      = { [questId] = time() it was accepted },
 --   questMinutes  = { minutes per finished quest, newest last, at most 60 },
+--   dungeonsDone  = { [areaId] = true for dungeons you marked done (right-click in the Zones tab) },
 -- }
 ---------------------------------------------------------------------------
 ns.On("ADDON_LOADED", function(name)
@@ -80,9 +83,14 @@ ns.On("ADDON_LOADED", function(name)
     local db = LevelzoneDB
     db.schema = db.schema or DB_SCHEMA
     db.xpToLevel = db.xpToLevel or {}
+    db.places = db.places or {}
     db.settings = db.settings or {}
+    db.settings.bar = nil -- the old floating bar (removed); progress lives in the window now
     if db.settings.showDone == nil then db.settings.showDone = false end
-    if db.settings.showDungeons == nil then db.settings.showDungeons = true end
+    db.settings.showDungeons = nil -- dungeons have their own tab now
+    if db.settings.showDoneDungeons == nil then db.settings.showDoneDungeons = false end
+    if db.settings.showOutleveled == nil then db.settings.showOutleveled = false end
+    db.settings.sort = db.settings.sort or {}
     ns.db = db
 
     LevelzoneCharDB = LevelzoneCharDB or {}
@@ -91,6 +99,7 @@ ns.On("ADDON_LOADED", function(name)
     char.zones = char.zones or {}
     char.accepted = char.accepted or {}
     char.questMinutes = char.questMinutes or {}
+    char.dungeonsDone = char.dungeonsDone or {}
     ns.char = char
 end)
 
@@ -101,7 +110,6 @@ ns.On("PLAYER_LOGIN", function()
         return
     end
     ns.Index.Start()
-    ns.Print(("v%s loaded. Type /lz to open, /lz help for commands."):format(ns.version))
 end)
 
 ---------------------------------------------------------------------------

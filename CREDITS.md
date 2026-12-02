@@ -41,6 +41,10 @@ Each borrowed item gets an entry like this:
 - **Blizzard UI source** (Gethe/wow-ui-source, `forever` branch): reference only. The level colour
   thresholds in `Rules.ColorKey` match the game's own (`DifficultyUtil.GetRelativeDifficultyColor`)
   so colours agree with the quest log; written by us, nothing pasted.
+  `MapUtil.FindBestAreaNameAtMouse` showed which API names the area under the world map cursor
+  (`C_MapExplorationInfo.GetExploredAreaIDsAtPosition` + `C_Map.GetAreaInfo`); `Map.lua` calls
+  those game functions with its own code. Flight point names: `C_TaxiMap.GetTaxiNodesForMap`,
+  as used by Blizzard's `FlightPointDataProvider`; same, API only.
 
 ## Tools and references (used while developing, not shipped)
 - **Ketho/vscode-wow-api**: WoW API type annotations for lua-language-server. Ketho, MIT.

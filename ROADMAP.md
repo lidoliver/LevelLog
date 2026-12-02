@@ -19,12 +19,25 @@
 - [x] Objective counts read per objective from the text, incl. number words and "bring X's Head" = 1
 - [x] Level picker to plan ahead ("Mine" goes back to your level); Dungeons / Done-and-gray filters
 - [x] Refreshes on quest accept/turn-in, level up and zone change while open
-- [ ] **Tested in game** (Oliver): layout looks right, tabs, scrolling, tooltips, filters
+- [x] Zones list hides the other faction's zones, cities (few enemies: Stormwind, Moonglade...), zones too high
+- [x] "Outleveled" checkbox shows outlevelled zones (hidden by default)
+- [x] Default order by zone level; click any column title to sort by it (remembered per list)
+- [x] Click a quest: map pin on its quest giver / object, tracked, world map opens on that zone
+- [x] Rare drops (<5%) shown but not counted as kills; numbered items (book pages) count 1 each
+- [x] Keybinds (Bindings.xml): open/close, quests in this zone
+- [x] Dungeons tab: hidden when no quests are left; right-click to mark done/not done (per character)
+- [x] Zone progress bar (top of the Quests tab): quests done, realistic XP/time left, finish level, next zone
+      (`Zones.Progress` plays the remaining quests in level order and skips ones that turn gray)
+- [ ] **Tested in game** (Oliver): layout, sorting, filters, map pin lands on the quest giver
 
 ## Phase 3: quest chains
-- Full chain for a quest: before/after, what's done, what's next, total XP left
-- Which zones a chain passes through
-- "Chain of the quest selected in my quest log"
+- [x] Details tab: click a quest for start/turn-in (place names + "Pin on map" each), objectives,
+      and the full chain: before/after, what's done, next step(s) incl. branches, XP left
+- [x] Place names instead of NPC names ("Starts at"): learned subzone > explored map area >
+      nearest flight point > zone with coordinates
+- [x] Which zones a chain passes through (Zone column in the chain list)
+- [ ] **Tested in game** (Oliver): Details layout, place names, both pin buttons
+- [ ] "Chain of the quest selected in my quest log"
 
 ## Backlog
 - Time per quest from its kills (now a flat minutes-per-quest), e.g. base time + kills x seconds per kill

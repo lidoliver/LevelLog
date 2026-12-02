@@ -201,11 +201,13 @@ Rules.LENGTH_LABELS = { "Short", "Medium", "Long" }
 local MEDIUM_KILLS, LONG_KILLS = 11, 21
 
 ---How long a quest takes, from its estimated number of kills. Quests with no kills
----(deliveries, talking, using objects) count as short.
+---(deliveries, talking, using objects) count as short. Quests that need a rare drop are
+---labelled "Rare drops" instead: how long they take is luck.
 ---@param info table from ns.Quests.Static
 ---@return integer length 1 short, 2 medium, 3 long
 ---@return string label
 function Rules.QuestLength(info)
+    if info.rareDrops then return 3, "Rare drops" end
     local kills = info.kills or 0
     local length = (kills >= LONG_KILLS and 3) or (kills >= MEDIUM_KILLS and 2) or 1
     return length, Rules.LENGTH_LABELS[length]

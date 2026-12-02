@@ -1,0 +1,10 @@
+<!-- Levelzone keybinds. The game loads this file by itself (it isn't listed in the .toc) and shows
+     them under Options > Keybindings > Levelzone. Names are set in UI.lua (BINDING_NAME_*). -->
+<Bindings>
+    <Binding name="LEVELZONE_TOGGLE" category="Levelzone">
+        Levelzone.Toggle()
+    </Binding>
+    <Binding name="LEVELZONE_QUESTS" category="Levelzone">
+        Levelzone.ShowQuests()
+    </Binding>
+</Bindings>

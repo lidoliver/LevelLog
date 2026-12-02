@@ -8,8 +8,6 @@ local _, ns = ...
 local Zones = {}
 ns.Zones = Zones
 
--- Zones whose range is this far away from your level aren't listed at all.
-local HIDE_DISTANCE = 10
 local RECOMMEND_COUNT = 3
 
 -- A zone's levelling quests usually span about 10 levels. Quests outside the busiest
@@ -19,15 +17,30 @@ local BAND_WINDOW = 10
 local ENEMY_RATIO = 3
 local ENEMY_MIN_QUESTS = 10
 
-Zones.FIT_ORDER = { good = 1, few = 2, dungeon = 3, high = 4, low = 5, enemy = 6 }
+Zones.FIT_ORDER = { good = 1, few = 2, dungeon = 3, low = 4, done = 5 }
 Zones.FIT_LABELS = {
     good = "|cff40c040Good|r",
     few = "|cffffd100Few quests|r",
-    dungeon = "|cff8080ffDungeon|r",
-    high = "|cffff8040Too high|r",
-    low = "|cff808080Too low|r",
-    enemy = "|cffc04040Enemy zone|r",
+    dungeon = "|cff40c040Your level|r",
+    low = "|cff808080Outleveled|r",
+    done = "|cff808080Done|r",
 }
+
+---Whether you marked a dungeon as done (per character).
+---@param areaId number
+---@return boolean
+function Zones.IsDungeonDone(areaId)
+    return ns.char ~= nil and ns.char.dungeonsDone[areaId] == true
+end
+
+---Mark a dungeon done, or not done again.
+---@param areaId number
+---@return boolean done the new state
+function Zones.ToggleDungeonDone(areaId)
+    local done = not Zones.IsDungeonDone(areaId)
+    ns.char.dungeonsDone[areaId] = done or nil
+    return done
+end
 
 local zoneFacts = {} -- [areaId] = { band = {low, high, count}, enemy = bool }, same all session
 
@@ -84,16 +97,31 @@ local function GameBand(areaId)
     return nil
 end
 
+---Is this a city or other non-levelling place (Stormwind, Moonglade, battlegrounds)?
+---Cities have plenty of quests but almost no enemies (guards are friendly to you). Places
+---QuestieDB can't put on a map (profession or holiday categories) don't count either.
+local CITY_ENEMY_WEIGHT = 150
+local function IsLevellingZone(areaId, zone)
+    if ns.Source.IsDungeon(areaId) then return true end
+    if not ns.Source.areaToUiMap[areaId] then return false end
+    -- 0 means QuestieDB has no enemy spawns there yet (some new Forever zones): keep those.
+    return zone.mobWeight == 0 or zone.mobWeight >= CITY_ENEMY_WEIGHT
+end
+
 ---Evaluate every zone for a player of `level` with `currentXP` in the bar.
+---Leaves out the other faction's zones, cities, zones too high for you, and (unless the
+---"Outleveled" setting is on) zones you've outlevelled. Dungeons are in the same list (row.dungeon);
+---done or outlevelled ones only with the "showDoneDungeons" setting. Sorted by zone level.
 ---@param level integer
 ---@param currentXP number?
----@return table[] rows  best first
+---@return table[] rows
 function Zones.Evaluate(level, currentXP)
     local Index, Quests, Rules, Source, Tracker = ns.Index, ns.Quests, ns.Rules, ns.Source, ns.Tracker
     local minutesPerQuest, paceMeasured = Tracker.MinutesPerQuest()
     local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
     local here = Source.CurrentZone()
-    local showDungeons = not ns.db or ns.db.settings.showDungeons
+    local settings = ns.db and ns.db.settings or {}
+    local gray = Rules.GrayLevel(level)
     local rows = {}
 
     for areaId, zone in pairs(Index.zones) do
@@ -105,10 +133,17 @@ function Zones.Evaluate(level, currentXP)
         local band = gameBand or (questBand.inWindow >= 3 and questBand) or
             (mobBand and { low = mobBand.low, high = mobBand.high }) or nil
 
-        local listed = band and questBand.count > 0 and (showDungeons or not dungeon)
-            and band.low - HIDE_DISTANCE <= level and band.high + HIDE_DISTANCE >= level
+        local markedDone = dungeon and Zones.IsDungeonDone(areaId)
+        local outleveled = band and (band.high <= level - 3 or (mobBand and mobBand.median <= gray + 1))
+        local tooHigh = band and (band.low > level + 3 or (mobBand and mobBand.low > level + 3))
+        local listed = band and questBand.count > 0
+            and not facts.enemy
+            and IsLevellingZone(areaId, zone)
+            and not tooHigh
+            and (dungeon and (settings.showDoneDungeons or not (outleveled or markedDone))
+                or (not dungeon and (settings.showOutleveled or not outleveled)))
+        local count, questXP, killXP, unknownXP = 0, 0, 0, 0
         if listed then
-            local count, questXP, killXP, unknownXP = 0, 0, 0, 0
             for _, questId in ipairs(zone.quests) do
                 local info = Quests.Info(questId, level)
                 if info and info.forPlayer and not info.profession and Quests.InRange(info, level) then
@@ -121,19 +156,20 @@ function Zones.Evaluate(level, currentXP)
                 end
             end
 
+            -- A dungeon is only worth listing for its quests: once you've done them all (or they're
+            -- gone gray), it has nothing left for you here.
+            if dungeon and count == 0 and not markedDone then listed = false end
+        end
+        if listed then
             local totalXP = questXP + killXP
             local minutes = count * minutesPerQuest
             local measured = Tracker.ZoneStats(areaId)
 
-            -- Order matters: a level-20 dungeon is "Dungeon" for a level 18, not "Good".
-            local gray = Rules.GrayLevel(level)
             local fit
-            if facts.enemy then
-                fit = "enemy"
-            elseif band.high <= level - 3 or (mobBand and mobBand.median <= gray + 1) then
+            if markedDone then
+                fit = "done"
+            elseif outleveled then
                 fit = "low"
-            elseif band.low > level + 3 or (mobBand and mobBand.low > level + 3) then
-                fit = "high"
             elseif dungeon then
                 fit = "dungeon"
             elseif count < 4 then
@@ -166,21 +202,25 @@ function Zones.Evaluate(level, currentXP)
         end
     end
 
-    table.sort(rows, function(a, b)
-        local fa, fb = Zones.FIT_ORDER[a.fit], Zones.FIT_ORDER[b.fit]
-        if fa ~= fb then return fa < fb end
-        if a.totalXP ~= b.totalXP then return a.totalXP > b.totalXP end
-        return a.name < b.name
-    end)
-
+    -- Recommend the zones with the most XP left among the good ones.
+    table.sort(rows, function(a, b) return a.totalXP > b.totalXP end)
     local recommended = 0
     for _, row in ipairs(rows) do
-        if row.fit == "good" and not row.dungeon and recommended < RECOMMEND_COUNT then
+        if row.fit == "good" and recommended < RECOMMEND_COUNT then -- zones only, never dungeons
             row.recommended = true
             recommended = recommended + 1
         end
     end
+
+    table.sort(rows, Zones.ByLevel)
     return rows
+end
+
+---Default order: by zone level, then name.
+function Zones.ByLevel(a, b)
+    if a.band.low ~= b.band.low then return a.band.low < b.band.low end
+    if a.band.high ~= b.band.high then return a.band.high < b.band.high end
+    return a.name < b.name
 end
 
 ---Quests in one zone for a level, lowest level first, with status and numbers.
@@ -204,6 +244,119 @@ function Zones.QuestList(areaId, level, showDone)
         end
     end
     return rows
+end
+
+---------------------------------------------------------------------------
+-- Zone progress: how far through a zone you are, and what's realistically left.
+---------------------------------------------------------------------------
+
+-- Quests this far outside the zone's level range don't belong to its levelling
+-- (e.g. Redridge's level-60 Forever quests).
+local POOL_MARGIN = 2
+
+---How far through a zone you are and what's realistically left.
+---"Realistically": remaining quests are played in level order while your level goes up with
+---the XP they give; a quest that has turned gray by the time you'd reach it is left out.
+---@param areaId number
+---@param level integer
+---@param currentXP number
+---@return table? progress { areaId, name, band, done, total, questsLeft, xpLeft, minutesLeft,
+---  killsLeft, finishLevel, grayed, locked, fraction, next }
+function Zones.Progress(areaId, level, currentXP)
+    local Index, Quests, Rules = ns.Index, ns.Quests, ns.Rules
+    local zone = Index.zones[areaId]
+    if not zone then return nil end
+    local facts = ZoneFacts(areaId, zone)
+    local band = GameBand(areaId) or (facts.band.inWindow >= 3 and facts.band) or nil
+    if not band or not band.low then return nil end
+
+    -- The zone's levelling quests for you, and which you've already done.
+    local done, remaining = 0, {}
+    for _, questId in ipairs(zone.quests) do
+        local info = Quests.Static(questId)
+        if info and info.forPlayer and not info.profession
+            and info.level >= band.low - POOL_MARGIN and info.level <= band.high + POOL_MARGIN then
+            local status = Quests.Status(info, level)
+            if status == "done" then
+                done = done + 1
+            elseif status ~= "skipped" then
+                remaining[#remaining + 1] = info
+            end
+        end
+    end
+    table.sort(remaining, function(a, b)
+        if a.level ~= b.level then return a.level < b.level end
+        return a.id < b.id
+    end)
+
+    -- Play the remaining quests in level order. Quests that need a higher level wait for a
+    -- later pass, so a couple of passes let the simulated levels unlock them.
+    local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
+    local simLevel, simXP = level, currentXP or 0
+    local taken = {}
+    local questsLeft, xpLeft, killsLeft, grayed = 0, 0, 0, 0
+    for _ = 1, 3 do
+        local progressed = false
+        for _, info in ipairs(remaining) do
+            if not taken[info.id] and info.level > Rules.GrayLevel(simLevel) and info.reqLevel <= simLevel then
+                taken[info.id] = true
+                progressed = true
+                local gain = (info.baseXP and Rules.QuestXP(simLevel, info.level, info.baseXP) or 0)
+                if info.targetLevel and info.kills > 0 then
+                    gain = gain + info.kills * Rules.MobXP(simLevel, info.targetLevel, false)
+                end
+                questsLeft, xpLeft, killsLeft = questsLeft + 1, xpLeft + gain, killsLeft + info.kills
+                simXP = simXP + gain
+                while simLevel < maxLevel and simXP >= Rules.XpToLevel(simLevel) do
+                    simXP = simXP - Rules.XpToLevel(simLevel)
+                    simLevel = simLevel + 1
+                end
+            end
+        end
+        if not progressed then break end
+    end
+    local locked = 0
+    for _, info in ipairs(remaining) do
+        if not taken[info.id] then
+            if info.level <= Rules.GrayLevel(simLevel) then grayed = grayed + 1 else locked = locked + 1 end
+        end
+    end
+
+    local minutesPerQuest = ns.Tracker.MinutesPerQuest()
+    local total = done + questsLeft
+    return {
+        areaId = areaId,
+        name = ns.Source.ZoneName(areaId),
+        band = band,
+        done = done,
+        total = total,
+        questsLeft = questsLeft,
+        xpLeft = xpLeft,
+        killsLeft = killsLeft,
+        minutesLeft = questsLeft * minutesPerQuest,
+        finishLevel = simLevel + simXP / Rules.XpToLevel(simLevel),
+        grayed = grayed,   -- quests you'll have outlevelled before you get to them
+        locked = locked,   -- quests needing a higher level than you'll reach here
+        fraction = total > 0 and done / total or 1,
+    }
+end
+
+---Where to go after this zone: the best recommended zone at the level you'll finish at.
+---@param progress table from Zones.Progress
+---@param rows table[]? Zones.Evaluate rows for that level, if the caller has them cached
+---@return table? row from Zones.Evaluate
+function Zones.NextZone(progress, rows)
+    local level = math.floor(progress.finishLevel)
+    local best
+    for _, row in ipairs(rows or Zones.Evaluate(level, 0)) do
+        if row.areaId ~= progress.areaId and not row.dungeon and row.fit == "good" then
+            if not best or (row.recommended and not best.recommended)
+                or (row.recommended == best.recommended and row.totalXP > best.totalXP) then
+                best = row
+            end
+        end
+    end
+    return best
 end
 
 local SHOW_ZONES = 6
@@ -230,12 +383,12 @@ ns.AddCommand("zones", "best zones for your level (or: /lz zones 25)", function(
     level = math.max(1, math.min(level, GetMaxPlayerLevel()))
     local rows = Zones.Evaluate(level, level == myLevel and UnitXP("player") or 0)
 
-    ns.Print(("Zones for level %d (* = recommended):"):format(level))
+    ns.Print(("Zones for level %d, by level (* = recommended):"):format(level))
     local shown, dungeons = 0, {}
     for _, r in ipairs(rows) do
         if r.fit == "dungeon" then
             dungeons[#dungeons + 1] = ("%s %d-%d"):format(r.name, r.band.low, r.band.high)
-        elseif (r.fit == "good" or r.fit == "few") and shown < SHOW_ZONES then
+        elseif shown < SHOW_ZONES then
             print(Zones.FormatRow(r))
             shown = shown + 1
         end

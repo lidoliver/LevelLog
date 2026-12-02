@@ -24,7 +24,17 @@
     "PanelTemplates_SetNumTabs",
     "PanelTemplates_SetTab",
     "ScrollBoxConstants",
-    "ScrollUtil"
+    "ScrollUtil",
+    "UiMapPoint",
+    "OpenWorldMap",
+    "Levelzone",
+    "BINDING_NAME_LEVELZONE_TOGGLE",
+    "BINDING_NAME_LEVELZONE_QUESTS",
+    "CreateVector2D",
+    "C_MapExplorationInfo",
+    "C_TaxiMap",
+    "GetSubZoneText",
+    "strsplit"
   ],
   "workspace.ignoreDir": [
     "tools"
