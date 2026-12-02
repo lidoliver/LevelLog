@@ -5,8 +5,9 @@ strong the enemies there are, how many quests you have left in each zone, and ro
 XP and time those quests are worth.
 
 Quest and NPC data comes from **QuestieDB** (installed with Questie), which Levelzone reads while
-the game runs. It doesn't copy that data. Levelzone also learns your own pace (XP/hour per zone,
-minutes per quest), so its estimates improve as you play.
+the game runs. It doesn't copy that data. Levelzone also learns your own pace (seconds per kill, time
+per quest for travel and hand-ins, XP/hour per zone), so its estimates improve as you play. A
+quest's time = its estimated kills x your seconds per kill + your fixed time per quest.
 
 Requires: QuestieDB. Early development, see [ROADMAP.md](ROADMAP.md).
 

@@ -5,7 +5,9 @@
 --     quest reward counts as one kill. That works with any chat settings and language, and
 --     the XP bar is never hidden from addons the way combat text can be. Small extras (XP for
 --     discovering an area) land in kill XP too.
---   * how long your quests take, accept to turn-in
+--   * your pace: seconds per kill (gaps between kills) and a fixed time per quest for travel,
+--     talking and handing in (active time minus killing time, per quest). A quest's time is
+--     then: fixed time + its estimated kills x seconds per kill.
 --   * how much XP each level really needs on this client (UnitXPMax)
 -- Original code.
 
@@ -14,12 +16,16 @@ local _, ns = ...
 local Tracker = {}
 ns.Tracker = Tracker
 
--- Until you've finished this many quests, use the default pace.
-local MIN_QUESTS_FOR_PACE = 5
-local DEFAULT_MINUTES_PER_QUEST = 8
--- Ignore quests that took longer than this (you logged off, went elsewhere...).
-local MAX_QUEST_MINUTES = 90
-local KEEP_QUEST_TIMES = 60
+-- Pace defaults, used until you have data. Your own numbers are blended in gradually: after
+-- KILL_WEIGHT kill gaps (QUEST_WEIGHT quests) they count as much as the default, then more.
+local DEFAULT_SECONDS_PER_KILL = 30
+local DEFAULT_QUEST_MINUTES = 3
+local KILL_WEIGHT, QUEST_WEIGHT = 10, 3
+-- A longer gap between two kills is travel or a break, not fighting: it isn't a kill gap.
+local MAX_KILL_GAP = 120
+local KEEP_KILL_GAPS = 100
+-- Measured fixed time per quest is kept within these bounds (minutes).
+local MIN_QUEST_MINUTES, MAX_QUEST_MINUTES = 0.5, 20
 -- Only show measured XP/hour after this much active time in a zone.
 local MIN_SECONDS_FOR_RATE = 15 * 60
 local TICK_SECONDS = 10
@@ -32,6 +38,8 @@ local lastXP, lastMax, lastLevel
 local pendingGains = {}   -- { { zone, amount } } waiting to be sorted
 local pendingQuestXP = 0  -- quest rewards in the same window
 local sortScheduled = false
+local lastKillTime
+local paceCache          -- Tracker.Pace() result, cleared when new data comes in
 
 local function ZoneRecord(areaId)
     local zones = ns.char.zones
@@ -54,6 +62,15 @@ local function SortGains()
             local record = ZoneRecord(gain.zone)
             record.kills = record.kills + 1
             record.killXP = record.killXP + fromKill
+            -- Time since the previous kill: fight + loot + recover.
+            local gap = lastKillTime and gain.time - lastKillTime
+            if gap and gap >= 0 and gap <= MAX_KILL_GAP then
+                local gaps = ns.char.killGaps
+                gaps[#gaps + 1] = gap
+                while #gaps > KEEP_KILL_GAPS do table.remove(gaps, 1) end
+            end
+            lastKillTime = gain.time
+            paceCache = nil
         end
     end
     pendingGains = {}
@@ -73,7 +90,7 @@ local function AddGain(amount)
     if zone then
         ZoneRecord(zone).xp = ZoneRecord(zone).xp + amount
     end
-    pendingGains[#pendingGains + 1] = { zone = zone, amount = amount }
+    pendingGains[#pendingGains + 1] = { zone = zone, amount = amount, time = GetTime() }
     SortSoon()
 end
 
@@ -86,18 +103,23 @@ local function LearnLevel()
     lastXP, lastMax, lastLevel = UnitXP("player"), need, level
 end
 
----Is the player actually out levelling (not AFK, resting, flying or dead)?
-local function IsActive()
-    return not UnitIsAFK("player") and not IsResting() and not UnitOnTaxi("player")
-        and not UnitIsDeadOrGhost("player") and UnitLevel("player") < GetMaxPlayerLevel()
+---Is the player actually out levelling (not AFK, flying or dead)? Rest areas count in
+---levelling zones (quest hubs like Sentinel Hill have an inn), not in cities.
+---@param zone number?
+local function IsActive(zone)
+    if UnitIsAFK("player") or UnitOnTaxi("player") or UnitIsDeadOrGhost("player")
+        or UnitLevel("player") >= GetMaxPlayerLevel() then
+        return false
+    end
+    return not IsResting() or (zone ~= nil and ns.Zones.IsLevellingZone(zone))
 end
 
 ns.On("PLAYER_LOGIN", function()
     LearnLevel()
     C_Timer.NewTicker(TICK_SECONDS, function()
-        if not ns.Source.lib or not IsActive() then return end
+        if not ns.Source.lib then return end
         local zone = ns.Source.CurrentZone()
-        if zone then
+        if zone and IsActive(zone) then
             local record = ZoneRecord(zone)
             record.seconds = record.seconds + TICK_SECONDS
         end
@@ -123,45 +145,84 @@ ns.On("PLAYER_XP_UPDATE", function(unit)
     AddGain(gained)
 end)
 
-ns.On("QUEST_ACCEPTED", function(questId)
-    if questId then ns.char.accepted[questId] = time() end
-end)
-
-ns.On("QUEST_TURNED_IN", function(questId, xpReward)
+ns.On("QUEST_TURNED_IN", function(_, xpReward)
     local zone = ns.Source.lib and ns.Source.CurrentZone()
     if zone then
         local record = ZoneRecord(zone)
         record.quests = record.quests + 1
         record.questXP = record.questXP + (xpReward or 0)
+        paceCache = nil
     end
     -- The XP bar gain for this reward is (or soon will be) waiting in pendingGains.
     if xpReward and xpReward > 0 and UnitLevel("player") < GetMaxPlayerLevel() then
         pendingQuestXP = pendingQuestXP + xpReward
         SortSoon()
     end
-    local accepted = ns.char.accepted[questId]
-    ns.char.accepted[questId] = nil
-    if accepted then
-        local minutes = (time() - accepted) / 60
-        if minutes > 0 and minutes <= MAX_QUEST_MINUTES then
-            local list = ns.char.questMinutes
-            list[#list + 1] = minutes
-            while #list > KEEP_QUEST_TIMES do table.remove(list, 1) end
-        end
-    end
 end)
 
----Typical minutes per quest for you: the median of your recent quests, or a default.
----@return number minutes
----@return boolean measured
-function Tracker.MinutesPerQuest()
-    local list = ns.char and ns.char.questMinutes or {}
-    if #list < MIN_QUESTS_FOR_PACE then return DEFAULT_MINUTES_PER_QUEST, false end
+local function Median(list)
     local sorted = {}
     for i, v in ipairs(list) do sorted[i] = v end
     table.sort(sorted)
-    local mid = math.floor(#sorted / 2) + 1
-    return sorted[mid], true
+    local n = #sorted
+    if n % 2 == 1 then return sorted[(n + 1) / 2] end
+    return (sorted[n / 2] + sorted[n / 2 + 1]) / 2
+end
+
+---Blend a measured value with its default: `samples` worth of data against `weight` of default.
+local function Blend(measured, samples, default, weight)
+    if not measured or samples <= 0 then return default end
+    return (measured * samples + default * weight) / (samples + weight)
+end
+
+---Your pace, blended from defaults and what you've done.
+---@return table pace { secondsPerKill, questMinutes, killSamples, questSamples, source }
+---  source: "default", "partly yours" or "yours"
+function Tracker.Pace()
+    if paceCache then return paceCache end
+    local char = ns.char
+    local gaps = char and char.killGaps or {}
+    local killSamples = #gaps
+    local secondsPerKill = Blend(killSamples > 0 and Median(gaps) or nil, killSamples,
+        DEFAULT_SECONDS_PER_KILL, KILL_WEIGHT)
+
+    -- Fixed time per quest: active time not spent killing, per quest handed in.
+    local seconds, kills, quests = 0, 0, 0
+    for _, record in pairs(char and char.zones or {}) do
+        seconds, kills, quests = seconds + record.seconds, kills + record.kills, quests + record.quests
+    end
+    local measuredQuest
+    if quests > 0 then
+        measuredQuest = (seconds - kills * secondsPerKill) / quests / 60
+        measuredQuest = math.max(MIN_QUEST_MINUTES, math.min(MAX_QUEST_MINUTES, measuredQuest))
+    end
+    local questMinutes = Blend(measuredQuest, quests, DEFAULT_QUEST_MINUTES, QUEST_WEIGHT)
+
+    local source = "default"
+    if killSamples >= KILL_WEIGHT and quests >= QUEST_WEIGHT then
+        source = "yours"
+    elseif killSamples > 0 or quests > 0 then
+        source = "partly yours"
+    end
+    paceCache = { secondsPerKill = secondsPerKill, questMinutes = questMinutes,
+        killSamples = killSamples, questSamples = quests, source = source }
+    return paceCache
+end
+
+---How long one quest takes you: fixed time + its estimated kills x seconds per kill.
+---@param info table from Quests.Static / Quests.Info (uses .kills)
+---@return number minutes
+function Tracker.QuestMinutes(info)
+    local pace = Tracker.Pace()
+    return pace.questMinutes + (info.kills or 0) * pace.secondsPerKill / 60
+end
+
+---"~28s per kill + ~3m per quest (yours)"
+---@return string
+function Tracker.PaceText()
+    local pace = Tracker.Pace()
+    return ("~%.0fs per kill + ~%s per quest (%s)"):format(pace.secondsPerKill,
+        ns.Duration(pace.questMinutes), pace.source)
 end
 
 ---What you've actually earned in a zone. `xpPerHour` is nil until there's enough time.
@@ -193,13 +254,14 @@ ns.AddCommand("stats", "what you've earned in this zone so far", function()
         ns.Source.ZoneName(zone), ns.Duration(s.seconds / 60), ns.Short(s.xp),
         ns.Short(s.questXP), s.quests, ns.Short(s.killXP), s.kills,
         s.xpPerHour and (", " .. ns.Short(s.xpPerHour) .. " XP/hour") or ""))
-    local minutes, measured = Tracker.MinutesPerQuest()
-    ns.Print(("Your quest pace: %s per quest (%s)."):format(ns.Duration(minutes),
-        measured and "measured" or "default until you finish 5 quests"))
+    local pace = Tracker.Pace()
+    ns.Print(("Your pace: %s, from %d kill gaps and %d quests."):format(Tracker.PaceText(),
+        pace.killSamples, pace.questSamples))
 end)
 
 ns.AddCommand("resetstats", "forget this character's zone and quest-pace data", function()
-    ns.char.zones, ns.char.accepted, ns.char.questMinutes = {}, {}, {}
+    ns.char.zones, ns.char.killGaps = {}, {}
+    paceCache = nil
     ns.Print("Zone and quest-pace data cleared for this character.")
 end)
 

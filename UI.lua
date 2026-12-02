@@ -260,9 +260,7 @@ local function ZoneTooltip(owner, r)
         GameTooltip:AddLine(("%d quests have no XP data and count as 0."):format(r.unknownXP), 0.6, 0.6, 0.6, true)
     end
     GameTooltip:AddLine(" ")
-    local minutes = ns.Tracker.MinutesPerQuest()
-    GameTooltip:AddLine(("Time assumes %s per quest (%s)."):format(ns.Duration(minutes),
-        r.paceMeasured and "your pace" or "default until you finish 5 quests"), 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine(("Time: each quest's kills at %s."):format(ns.Tracker.PaceText()), 0.6, 0.6, 0.6, true)
     if r.measured and r.measured.seconds > 0 then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("You here so far", 0.5, 0.83, 0.5)
@@ -360,6 +358,7 @@ local function QuestTooltip(owner, q)
     GameTooltip:AddDoubleLine("Needs level", tostring(q.reqLevel), 1, 1, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine("Difficulty", q.difficultyLabel, 1, 1, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine("Length", q.lengthLabel, 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Time for you", "~" .. ns.Duration(ns.Tracker.QuestMinutes(q)), 1, 1, 1, 1, 1, 1)
     if q.xp then
         GameTooltip:AddDoubleLine(("XP at level %d"):format(level), ns.Short(q.xp), 1, 1, 1, 1, 1, 1)
     end
@@ -450,11 +449,9 @@ local function ProgressTooltip(owner)
         GameTooltip:AddLine(("Then go to %s (%d-%d)."):format(nextZone.name, nextZone.band.low, nextZone.band.high),
             0.5, 0.83, 0.5, true)
     end
-    local minutes, measured = ns.Tracker.MinutesPerQuest()
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(("Left = the remaining quests done in level order, levelling as you go. Time assumes %s per quest (%s).")
-        :format(ns.Duration(minutes), measured and "your pace" or "default until you finish 5 quests"),
-        0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine(("Left = the remaining quests done in level order, levelling as you go. Time: each quest's kills at %s.")
+        :format(ns.Tracker.PaceText()), 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
 end
 
@@ -563,9 +560,10 @@ local function FillDetails(questId)
     frame.heading:SetText(zoneName)
 
     d.title:SetText(ns.Rules.Colorize(level, q.level, ("[%d] %s"):format(q.level, q.name)))
-    d.meta:SetText(("Needs level %d  |  %s  |  %s  |  %s  |  %s XP  |  %s"):format(q.reqLevel,
+    d.meta:SetText(("Needs level %d  |  %s  |  %s, ~%s  |  %s  |  %s XP  |  %s"):format(q.reqLevel,
         Color(DIFFICULTY_COLORS[q.difficulty] or "ffffff", q.difficultyLabel),
         (q.kills > 0 and not q.rareDrops) and ("%s (%d kills)"):format(q.lengthLabel, q.kills) or q.lengthLabel,
+        ns.Duration(ns.Tracker.QuestMinutes(q)),
         q.elite and Color("ff8040", "Elite targets") or "No elites",
         q.xp and ns.Short(q.xp) or "?", StatusText(q)))
 
@@ -724,9 +722,7 @@ function UI.Refresh()
         return
     end
 
-    local minutes, measured = ns.Tracker.MinutesPerQuest()
-    frame.status:SetText(("Pace: %s per quest (%s)  |  Data: QuestieDB %s"):format(
-        ns.Duration(minutes), measured and "yours" or "default", ns.Source.version))
+    frame.status:SetText(("Pace: %s  |  Data: QuestieDB %s"):format(ns.Tracker.PaceText(), ns.Source.version))
 
     frame.zoneList:SetShown(state.tab == TAB_ZONES)
     frame.dungeonList:SetShown(state.tab == TAB_DUNGEONS)

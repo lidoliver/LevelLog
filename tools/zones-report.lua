@@ -21,7 +21,7 @@ for _, f in ipairs({"Core.lua","Source.lua","Rules.lua","Index.lua","Quests.lua"
   assert(loadfile(dir .. f))("Levelzone", ns)
 end
 ns.db = { xpToLevel = {}, settings = {} }
-ns.char = { zones = {}, accepted = {}, questMinutes = {} }
+ns.char = { zones = {}, killGaps = {}, dungeonsDone = {} }
 assert(ns.Source.Init())
 local t0 = os.clock(); ns.Index.Start(true); print(("index built in %.2fs"):format(os.clock() - t0))
 UnitLevel = function() return 1 end

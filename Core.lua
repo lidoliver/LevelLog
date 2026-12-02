@@ -71,8 +71,7 @@ end)
 -- LevelzoneCharDB (this character) = {
 --   schema        = 1,
 --   zones         = { [areaId] = { seconds, xp, questXP, kills, killXP, quests } },
---   accepted      = { [questId] = time() it was accepted },
---   questMinutes  = { minutes per finished quest, newest last, at most 60 },
+--   killGaps      = { seconds between kills (<= 2 min), newest last, at most 100 },
 --   dungeonsDone  = { [areaId] = true for dungeons you marked done (right-click in the Zones tab) },
 -- }
 ---------------------------------------------------------------------------
@@ -97,8 +96,8 @@ ns.On("ADDON_LOADED", function(name)
     local char = LevelzoneCharDB
     char.schema = char.schema or CHAR_SCHEMA
     char.zones = char.zones or {}
-    char.accepted = char.accepted or {}
-    char.questMinutes = char.questMinutes or {}
+    char.killGaps = char.killGaps or {}
+    char.accepted, char.questMinutes = nil, nil -- old accept-to-turn-in pace, replaced
     char.dungeonsDone = char.dungeonsDone or {}
     ns.char = char
 end)

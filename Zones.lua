@@ -101,7 +101,13 @@ end
 ---Cities have plenty of quests but almost no enemies (guards are friendly to you). Places
 ---QuestieDB can't put on a map (profession or holiday categories) don't count either.
 local CITY_ENEMY_WEIGHT = 150
-local function IsLevellingZone(areaId, zone)
+---Is this a zone you level in (not a city)? Also used by the tracker for active time.
+---@param areaId number
+---@param zone table? Index.zones entry
+---@return boolean
+function Zones.IsLevellingZone(areaId, zone)
+    zone = zone or ns.Index.zones[areaId]
+    if not zone then return false end
     if ns.Source.IsDungeon(areaId) then return true end
     if not ns.Source.areaToUiMap[areaId] then return false end
     -- 0 means QuestieDB has no enemy spawns there yet (some new Forever zones): keep those.
@@ -117,7 +123,6 @@ end
 ---@return table[] rows
 function Zones.Evaluate(level, currentXP)
     local Index, Quests, Rules, Source, Tracker = ns.Index, ns.Quests, ns.Rules, ns.Source, ns.Tracker
-    local minutesPerQuest, paceMeasured = Tracker.MinutesPerQuest()
     local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
     local here = Source.CurrentZone()
     local settings = ns.db and ns.db.settings or {}
@@ -138,11 +143,11 @@ function Zones.Evaluate(level, currentXP)
         local tooHigh = band and (band.low > level + 3 or (mobBand and mobBand.low > level + 3))
         local listed = band and questBand.count > 0
             and not facts.enemy
-            and IsLevellingZone(areaId, zone)
+            and Zones.IsLevellingZone(areaId, zone)
             and not tooHigh
             and (dungeon and (settings.showDoneDungeons or not (outleveled or markedDone))
                 or (not dungeon and (settings.showOutleveled or not outleveled)))
-        local count, questXP, killXP, unknownXP = 0, 0, 0, 0
+        local count, questXP, killXP, unknownXP, minutes = 0, 0, 0, 0, 0
         if listed then
             for _, questId in ipairs(zone.quests) do
                 local info = Quests.Info(questId, level)
@@ -152,6 +157,7 @@ function Zones.Evaluate(level, currentXP)
                         count = count + 1
                         if info.xp then questXP = questXP + info.xp else unknownXP = unknownXP + 1 end
                         killXP = killXP + info.killXP
+                        minutes = minutes + Tracker.QuestMinutes(info)
                     end
                 end
             end
@@ -162,7 +168,6 @@ function Zones.Evaluate(level, currentXP)
         end
         if listed then
             local totalXP = questXP + killXP
-            local minutes = count * minutesPerQuest
             local measured = Tracker.ZoneStats(areaId)
 
             local fit
@@ -192,7 +197,6 @@ function Zones.Evaluate(level, currentXP)
                 killXP = killXP,
                 totalXP = totalXP,
                 minutes = minutes,
-                paceMeasured = paceMeasured,
                 xpPerHour = minutes > 0 and totalXP / minutes * 60 or 0,
                 measuredXpPerHour = measured and measured.xpPerHour,
                 measured = measured,
@@ -294,7 +298,7 @@ function Zones.Progress(areaId, level, currentXP)
     local maxLevel = GetMaxPlayerLevel and GetMaxPlayerLevel() or 60
     local simLevel, simXP = level, currentXP or 0
     local taken = {}
-    local questsLeft, xpLeft, killsLeft, grayed = 0, 0, 0, 0
+    local questsLeft, xpLeft, killsLeft, grayed, minutesLeft = 0, 0, 0, 0, 0
     for _ = 1, 3 do
         local progressed = false
         for _, info in ipairs(remaining) do
@@ -306,6 +310,7 @@ function Zones.Progress(areaId, level, currentXP)
                     gain = gain + info.kills * Rules.MobXP(simLevel, info.targetLevel, false)
                 end
                 questsLeft, xpLeft, killsLeft = questsLeft + 1, xpLeft + gain, killsLeft + info.kills
+                minutesLeft = minutesLeft + ns.Tracker.QuestMinutes(info)
                 simXP = simXP + gain
                 while simLevel < maxLevel and simXP >= Rules.XpToLevel(simLevel) do
                     simXP = simXP - Rules.XpToLevel(simLevel)
@@ -322,7 +327,6 @@ function Zones.Progress(areaId, level, currentXP)
         end
     end
 
-    local minutesPerQuest = ns.Tracker.MinutesPerQuest()
     local total = done + questsLeft
     return {
         areaId = areaId,
@@ -333,7 +337,7 @@ function Zones.Progress(areaId, level, currentXP)
         questsLeft = questsLeft,
         xpLeft = xpLeft,
         killsLeft = killsLeft,
-        minutesLeft = questsLeft * minutesPerQuest,
+        minutesLeft = minutesLeft,
         finishLevel = simLevel + simXP / Rules.XpToLevel(simLevel),
         grayed = grayed,   -- quests you'll have outlevelled before you get to them
         locked = locked,   -- quests needing a higher level than you'll reach here
@@ -397,9 +401,7 @@ ns.AddCommand("zones", "best zones for your level (or: /lz zones 25)", function(
     if #dungeons > 0 then
         print("  Dungeons: " .. table.concat(dungeons, ", "))
     end
-    local minutes, measured = ns.Tracker.MinutesPerQuest()
-    print(("  Times use %s per quest (%s)."):format(ns.Duration(minutes),
-        measured and "your measured pace" or "a default until you finish 5 quests"))
+    print(("  Times use your pace: %s."):format(ns.Tracker.PaceText()))
 end)
 
 ns.AddCommand("here", "how this zone fits your level", function()

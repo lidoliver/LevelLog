@@ -26,6 +26,8 @@
 - [x] Rare drops (<5%) shown but not counted as kills; numbered items (book pages) count 1 each
 - [x] Keybinds (Bindings.xml): open/close, quests in this zone
 - [x] Dungeons tab: hidden when no quests are left; right-click to mark done/not done (per character)
+- [x] Quest time = fixed time per quest + kills x seconds per kill; both learned (kill gaps from the
+      XP bar; active time minus killing time per quest), blended with defaults from the first kill
 - [x] Zone progress bar (top of the Quests tab): quests done, realistic XP/time left, finish level, next zone
       (`Zones.Progress` plays the remaining quests in level order and skips ones that turn gray)
 - [x] Confirmed on Forever (Oliver, 2026-12-02): C_Map.GetMapLevels gives zone level ranges
@@ -43,7 +45,6 @@
 - ~~"Chain of the quest selected in my quest log"~~ dropped: not needed (Oliver)
 
 ## Backlog
-- Time per quest from its kills (now a flat minutes-per-quest), e.g. base time + kills x seconds per kill
 - **Wowhead link per quest** (copyable URL; addons can't open a browser). Wowhead has a
   `/forever/` section; check the exact quest URL format in a browser first.
 - Minimap / Titan Panel button
