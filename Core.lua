@@ -139,11 +139,7 @@ SlashCmdList.LEVELZONE = function(msg)
     local cmd, rest = strtrim(msg or ""):match("^(%S*)%s*(.*)$")
     cmd = cmd:lower()
     if cmd == "" then
-        if ns.UI then
-            ns.UI.Toggle()
-        else
-            ns.Print("The window comes in a later version. For now: /lz zones, /lz here, /lz stats.")
-        end
+        ns.UI.Toggle()
         return
     end
     local entry = commands[cmd]

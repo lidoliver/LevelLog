@@ -1,6 +1,10 @@
 -- Levelzone: Tracker
 -- Learns from how you actually play, so estimates get better over time:
 --   * time spent and XP earned in each zone (quest XP and kill XP kept apart)
+--     Everything comes from the XP bar (UnitXP), not from chat text: each gain that isn't a
+--     quest reward counts as one kill. That works with any chat settings and language, and
+--     the XP bar is never hidden from addons the way combat text can be. Small extras (XP for
+--     discovering an area) land in kill XP too.
 --   * how long your quests take, accept to turn-in
 --   * how much XP each level really needs on this client (UnitXPMax)
 -- Original code.
@@ -20,8 +24,14 @@ local KEEP_QUEST_TIMES = 60
 local MIN_SECONDS_FOR_RATE = 15 * 60
 local TICK_SECONDS = 10
 
+-- How long to wait before sorting an XP gain into quest or kill XP: the quest turn-in event and
+-- the XP bar update don't always arrive in the same order.
+local SORT_DELAY = 1
+
 local lastXP, lastMax, lastLevel
-local killPattern
+local pendingGains = {}   -- { { zone, amount } } waiting to be sorted
+local pendingQuestXP = 0  -- quest rewards in the same window
+local sortScheduled = false
 
 local function ZoneRecord(areaId)
     local zones = ns.char.zones
@@ -33,11 +43,38 @@ local function ZoneRecord(areaId)
     return record
 end
 
----Turn a game format string like "%s dies, you gain %d experience." into a Lua pattern.
-local function FormatToPattern(format)
-    local pattern = format:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
-    pattern = pattern:gsub("%%%%s", "(.-)"):gsub("%%%%d", "(%%d+)")
-    return "^" .. pattern
+---Sort the waiting XP gains: quest rewards first, whatever is left of each gain is a kill.
+local function SortGains()
+    sortScheduled = false
+    for _, gain in ipairs(pendingGains) do
+        local fromQuest = math.min(gain.amount, pendingQuestXP)
+        pendingQuestXP = pendingQuestXP - fromQuest
+        local fromKill = gain.amount - fromQuest
+        if fromKill > 0 and gain.zone then
+            local record = ZoneRecord(gain.zone)
+            record.kills = record.kills + 1
+            record.killXP = record.killXP + fromKill
+        end
+    end
+    pendingGains = {}
+    pendingQuestXP = 0
+end
+
+local function SortSoon()
+    if sortScheduled then return end
+    sortScheduled = true
+    C_Timer.After(SORT_DELAY, SortGains)
+end
+
+---Every XP gain goes through here: counted for the zone now, sorted into quest/kill a moment later.
+local function AddGain(amount)
+    if amount <= 0 then return end
+    local zone = ns.Source.lib and ns.Source.CurrentZone()
+    if zone then
+        ZoneRecord(zone).xp = ZoneRecord(zone).xp + amount
+    end
+    pendingGains[#pendingGains + 1] = { zone = zone, amount = amount }
+    SortSoon()
 end
 
 local function LearnLevel()
@@ -57,9 +94,6 @@ end
 
 ns.On("PLAYER_LOGIN", function()
     LearnLevel()
-    if COMBATLOG_XPGAIN_FIRSTPERSON then
-        killPattern = FormatToPattern(COMBATLOG_XPGAIN_FIRSTPERSON)
-    end
     C_Timer.NewTicker(TICK_SECONDS, function()
         if not ns.Source.lib or not IsActive() then return end
         local zone = ns.Source.CurrentZone()
@@ -73,10 +107,8 @@ end)
 ns.On("PLAYER_LEVEL_UP", function()
     -- UnitXPMax isn't updated yet when this fires; read it a moment later.
     C_Timer.After(1, function()
-        local xp = UnitXP("player")
-        local zone = ns.Source.lib and ns.Source.CurrentZone()
-        if zone and lastXP and lastMax then
-            ZoneRecord(zone).xp = ZoneRecord(zone).xp + (lastMax - lastXP) + xp
+        if lastXP and lastMax then
+            AddGain((lastMax - lastXP) + UnitXP("player"))
         end
         LearnLevel()
     end)
@@ -88,24 +120,7 @@ ns.On("PLAYER_XP_UPDATE", function(unit)
     if level ~= lastLevel then return end -- PLAYER_LEVEL_UP handles the crossing
     local gained = xp - (lastXP or xp)
     lastXP = xp
-    if gained <= 0 then return end
-    local zone = ns.Source.lib and ns.Source.CurrentZone()
-    if zone then
-        ZoneRecord(zone).xp = ZoneRecord(zone).xp + gained
-    end
-end)
-
-ns.On("CHAT_MSG_COMBAT_XP_GAIN", function(message)
-    if not killPattern or type(message) ~= "string" then return end
-    if issecretvalue and issecretvalue(message) then return end
-    local _, gained = message:match(killPattern)
-    gained = tonumber(gained)
-    if not gained then return end
-    local zone = ns.Source.lib and ns.Source.CurrentZone()
-    if not zone then return end
-    local record = ZoneRecord(zone)
-    record.kills = record.kills + 1
-    record.killXP = record.killXP + gained
+    AddGain(gained)
 end)
 
 ns.On("QUEST_ACCEPTED", function(questId)
@@ -118,6 +133,11 @@ ns.On("QUEST_TURNED_IN", function(questId, xpReward)
         local record = ZoneRecord(zone)
         record.quests = record.quests + 1
         record.questXP = record.questXP + (xpReward or 0)
+    end
+    -- The XP bar gain for this reward is (or soon will be) waiting in pendingGains.
+    if xpReward and xpReward > 0 and UnitLevel("player") < GetMaxPlayerLevel() then
+        pendingQuestXP = pendingQuestXP + xpReward
+        SortSoon()
     end
     local accepted = ns.char.accepted[questId]
     ns.char.accepted[questId] = nil
@@ -184,4 +204,4 @@ ns.AddCommand("resetstats", "forget this character's zone and quest-pace data", 
 end)
 
 -- Exposed for the offline tests.
-Tracker._FormatToPattern = FormatToPattern
+Tracker._AddGain, Tracker._SortGains = AddGain, SortGains
