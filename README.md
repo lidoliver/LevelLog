@@ -19,7 +19,13 @@ Requires: QuestieDB. Early development, see [ROADMAP.md](ROADMAP.md).
   its details: where it starts and where you hand it in (each with a "Pin on map" button),
   objectives with drop chances, and the whole quest chain with what's next. Click a step in the
   chain to jump to it.
-- Dungeons have their own tab. Right-click a dungeon to mark it done (per character); it's hidden
+- Zones and Dungeons show as picture cards (the zone's map, the dungeon's loading screen), two
+  per row. "List view" (bottom right) switches to a sortable table.
+- Dungeons have their own tab.
+- Quest XP is what Forever really pays: Levelzone reads rewards from your quest log and quest
+  windows, and asks the game about dungeon quests near your level and the zone you open
+  (Forever gives dungeon quests more than the classic numbers); the rest are scaled.
+  `/lz xp` shows how far off the data is. Right-click a dungeon to mark it done (per character); it's hidden
   from then on. Tick "Done and outleveled" to see those again and right-click to unmark.
   Dungeons whose quests you've all done hide by themselves.
 - "Starts at" names the place (Sentinel Hill, Goldshire) rather than the quest giver. Names come

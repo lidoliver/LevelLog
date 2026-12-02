@@ -12,8 +12,11 @@ Source.lua
 Rules.lua
 Index.lua
 Quests.lua
+QuestXP.lua
 Tracker.lua
 Zones.lua
 Map.lua
 Chains.lua
+Data\MapData.lua
+Art.lua
 UI.lua

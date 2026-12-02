@@ -305,7 +305,8 @@ function Zones.Progress(areaId, level, currentXP)
             if not taken[info.id] and info.level > Rules.GrayLevel(simLevel) and info.reqLevel <= simLevel then
                 taken[info.id] = true
                 progressed = true
-                local gain = (info.baseXP and Rules.QuestXP(simLevel, info.level, info.baseXP) or 0)
+                local baseXP = ns.QuestXP.Base(info)
+                local gain = (baseXP and Rules.QuestXP(simLevel, info.level, baseXP) or 0)
                 if info.targetLevel and info.kills > 0 then
                     gain = gain + info.kills * Rules.MobXP(simLevel, info.targetLevel, false)
                 end

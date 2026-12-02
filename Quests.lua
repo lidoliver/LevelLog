@@ -76,7 +76,7 @@ end
 
 ---Which NPCs you'd realistically kill for an item: droppers with a known chance, preferably
 ---in the quest's zone, and not rares when normal mobs drop it too. Returns their average chance
----(0-1), average level, whether any is elite, and the data source.
+---(0-1), average level, whether any is elite, the data source and the NPC ids kept.
 local function DropTargets(itemId, zone)
     local Source = ns.Source
     local Npc = Source.Npc
@@ -102,8 +102,9 @@ local function DropTargets(itemId, zone)
     candidates = Keep(candidates, function(c) return c.rank ~= 2 and c.rank ~= 4 end) -- skip rares
     if #candidates == 0 then return nil end
 
-    local chanceSum, levelSum, levelCount, elite = 0, 0, 0, false
+    local chanceSum, levelSum, levelCount, elite, npcs = 0, 0, 0, false, {}
     for _, c in ipairs(candidates) do
+        npcs[#npcs + 1] = c.id
         chanceSum = chanceSum + c.chance
         local level = Source.NpcLevel(c.id)
         if level then levelSum, levelCount = levelSum + level, levelCount + 1 end
@@ -114,6 +115,7 @@ local function DropTargets(itemId, zone)
         level = levelCount > 0 and levelSum / levelCount or nil,
         elite = elite,
         source = candidates[1].source,
+        npcs = npcs,
     }
 end
 
@@ -161,11 +163,11 @@ function Quests.Static(questId)
     local objectives = Quest.objectives(questId) or {}
     local list = {}
     for _, objective in ipairs(objectives[1] or {}) do
-        list[#list + 1] = { kind = "kill", npc = objective[1], name = Npc.name(objective[1]) }
+        list[#list + 1] = { kind = "kill", npc = objective[1], npcs = { objective[1] }, name = Npc.name(objective[1]) }
     end
     for _, objective in ipairs(objectives[5] or {}) do -- kill credit: several NPCs count as one
         local npc = objective[2] or (objective[1] and objective[1][1])
-        list[#list + 1] = { kind = "kill", npc = npc, name = objective[3] or Npc.name(npc) }
+        list[#list + 1] = { kind = "kill", npc = npc, npcs = objective[1] or { npc }, name = objective[3] or Npc.name(npc) }
     end
     for _, objective in ipairs(objectives[3] or {}) do
         if Item.npcDrops(objective[1]) then
@@ -212,7 +214,7 @@ function Quests.Static(questId)
         else
             local target = DropTargets(o.item, zone)
             if target then
-                o.chance, o.source = target.chance, target.source
+                o.chance, o.source, o.npcs = target.chance, target.source, target.npcs
                 o.kills = min(ceil(o.count / target.chance), MAX_KILLS_PER_OBJECTIVE)
                 o.rare = target.chance < RARE_DROP_CHANCE
                 if o.rare then rare = true end
@@ -236,6 +238,17 @@ function Quests.Static(questId)
     info.rareDrops = rare
     info.elite = elite
     info.targetLevel = levelCount > 0 and levelSum / levelCount or nil
+
+    -- Done inside a dungeon, wherever QuestieDB files it: what you kill or loot spawns in one
+    -- (The Defias Brotherhood is filed under Westfall, but VanCleef is in the Deadmines).
+    info.inDungeon = info.dungeon
+    for _, o in ipairs(list) do
+        for _, npc in ipairs(not info.inDungeon and o.npcs or {}) do
+            for areaId in pairs(Npc.spawns(npc) or {}) do
+                if Source.IsDungeon(Source.ParentZone(areaId)) then info.inDungeon = true end
+            end
+        end
+    end
 
     static[questId] = info
     return info
@@ -287,7 +300,8 @@ function Quests.Info(questId, playerLevel)
     if not base then return nil end
     local Rules = ns.Rules
     local info = setmetatable({}, { __index = base })
-    info.xp = base.baseXP and Rules.QuestXP(playerLevel, base.level, base.baseXP) or nil
+    local baseXP = ns.QuestXP.Base(base)
+    info.xp = baseXP and Rules.QuestXP(playerLevel, base.level, baseXP) or nil
     if base.targetLevel and base.kills > 0 then
         info.killXP = base.kills * Rules.MobXP(playerLevel, base.targetLevel, false)
     else

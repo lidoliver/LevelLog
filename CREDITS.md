@@ -46,6 +46,35 @@ Each borrowed item gets an entry like this:
   those game functions with its own code. Flight point names: `C_TaxiMap.GetTaxiNodesForMap`,
   as used by Blizzard's `FlightPointDataProvider`; same, API only.
 
+- **Blizzard game art** used by reference (loaded from the game's own files, nothing copied
+  into this addon): zone map tiles via `C_Map.GetMapArtLayerTextures` plus the explored-area
+  overlays via `C_MapExplorationInfo.GetExploredMapTextures` (how Blizzard's
+  `MapExplorationDataProvider` tiles and crops them was read for reference); the profession skill
+  bar atlases (`Professions-skillbar-bg/-frame/-mask`); `GossipFrame\AvailableQuestIcon` and
+  `ActiveQuestIcon`, `RaidFrame\ReadyCheck-Ready`, `TargetingFrame\UI-TargetingFrame-Skull`,
+  the `auctionhouse-icon-favorite` atlas, `Tooltips\UI-Tooltip-Border`. How Blizzard's
+  `ProfessionsRankBarTemplate` layers its bar was read for reference; `Art.lua` is our own code.
+
+- **WoW Forever client tables** (Blizzard's game data), build 1.60.1.71139, as exported by
+  **wago.tools** (https://wago.tools/db2): `WorldMapOverlay`, `WorldMapOverlayTile`, `Map`,
+  `LoadingScreens`, `AreaTable`. `tools/gen-mapdata.py` (our own) reformats them into
+  `Data/MapData.lua`: every map area overlay (fully explored maps) and each dungeon's loading
+  screen. Approved by Oliver as a source (2026-12-02). A few loading screen files were
+  downloaded from wago.tools once to measure where the picture sits in them (the crop in
+  `Art.LoadingScreenCrop`); no image files are included in Levelzone. Leatrix Maps' reveal data was *not*
+  used: it has no license.
+
+## Inspiration
+- **Dungeon Journal** by Exehn (CurseForge: dungeonjournal): the idea of zone art behind headers
+  and a small map with quest markers came from looking at it. It has no license, so none of its
+  code or its own images (`Media/*.tga`) are used; we only checked which *Blizzard* textures it
+  shows, to learn which ones exist on the Forever client.
+  Its card page (two dungeons per row with picture, levels and quests) inspired our card view.
+  Reading how it shows quest XP taught us that on Forever, `C_QuestLog.RequestLoadQuestByID`
+  followed by `GetQuestLogRewardXP` gives the real reward for quests not in your log; our
+  `QuestXP.lua` is our own code using those Blizzard functions. Its table of Forever quest XP
+  values (`Data/QuestRewards.lua`) is *not* used.
+
 ## Tools and references (used while developing, not shipped)
 - **Ketho/vscode-wow-api**: WoW API type annotations for lua-language-server. Ketho, MIT.
   https://github.com/Ketho/vscode-wow-api

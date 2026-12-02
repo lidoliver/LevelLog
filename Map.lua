@@ -32,6 +32,8 @@ local function UiMapFor(areaId)
     return uiMapID
 end
 
+Map.UiMapFor = UiMapFor
+
 ---First usable spawn point, preferring one in `preferredZone`.
 ---QuestieDB coordinates are percentages (0-100); -1,-1 means "inside an instance".
 ---@return table? { areaId, x, y }
@@ -204,6 +206,68 @@ local function LearnPlace()
 end
 for _, event in ipairs({ "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "GOSSIP_SHOW", "QUEST_GREETING" }) do
     ns.On(event, LearnPlace)
+end
+
+---------------------------------------------------------------------------
+-- Where the objectives are: spawn points of what you kill, loot or click
+---------------------------------------------------------------------------
+
+-- More points than this for one objective add nothing on a small map.
+local MAX_POINTS_PER_OBJECTIVE = 150
+
+---Spawn points of NPCs or objects on one map, appended to `points`.
+local function AddSpawns(points, ids, spawnsOf, uiMapID)
+    for _, id in ipairs(ids or {}) do
+        for areaId, list in pairs(spawnsOf(id) or {}) do
+            if UiMapFor(areaId) == uiMapID then
+                for _, point in ipairs(list) do
+                    if #points >= MAX_POINTS_PER_OBJECTIVE then return end
+                    local x, y = point[1], point[2]
+                    if x and y and x >= 0 and y >= 0 then points[#points + 1] = { x, y } end
+                end
+            end
+        end
+    end
+end
+
+---Where a quest's objectives are on one map: mobs to kill, mobs or objects that drop the items,
+---objects to use. One entry per objective, in objective order.
+---@param info table from Quests.Static
+---@param uiMapID number
+---@return table[] { { name, kind = "kill"|"item"|"object", points = { {x, y} }, elsewhere = bool } }
+function Map.ObjectivePoints(info, uiMapID)
+    local Source = ns.Source
+    local Item, Object = Source.Item, Source.lib.Object
+    local result = {}
+    local function Add(name, kind, npcs, objects)
+        local points = {}
+        AddSpawns(points, npcs, Source.Npc.spawns, uiMapID)
+        AddSpawns(points, objects, Object.spawns, uiMapID)
+        result[#result + 1] = { name = name or "?", kind = kind, points = points,
+            elsewhere = #points == 0 and (#(npcs or {}) + #(objects or {})) > 0 }
+    end
+    local listedItems = {}
+    for _, o in ipairs(info.objectives) do
+        if o.kind == "kill" then
+            Add(o.name, "kill", o.npcs, nil)
+        else
+            listedItems[o.item] = true
+            Add(o.name, "item", o.npcs or Item.npcDrops(o.item), Item.objectDrops(o.item))
+        end
+    end
+    -- Objectives the kill estimate leaves out: items that only come from objects, and objects
+    -- you use or click.
+    local objectives = Source.Quest.objectives(info.id) or {}
+    for _, objective in ipairs(objectives[3] or {}) do
+        local itemId = objective[1]
+        if not listedItems[itemId] and Item.objectDrops(itemId) then
+            Add(Item.name(itemId), "item", nil, Item.objectDrops(itemId))
+        end
+    end
+    for _, objective in ipairs(objectives[2] or {}) do
+        Add(objective[2] or Object.name(objective[1]), "object", nil, { objective[1] })
+    end
+    return result
 end
 
 ---------------------------------------------------------------------------

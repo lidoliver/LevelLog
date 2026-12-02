@@ -64,7 +64,8 @@ end)
 --   schema     = 1,
 --   xpToLevel  = { [level] = xp needed to reach level+1, learned from UnitXPMax },
 --   places     = { [npcId] = subzone name where you met that quest giver, e.g. "Goldshire" },
---   settings   = { showDone, showDoneDungeons, showOutleveled,
+--   questXP    = { [questId] = { xp, level } }: quest rewards read from the game (QuestXP.lua),
+--   settings   = { showDone, showDoneDungeons, showOutleveled, cards,
 --                  sort = { [listKey] = { index = column, ascending = bool } } },
 -- }
 --
@@ -83,12 +84,14 @@ ns.On("ADDON_LOADED", function(name)
     db.schema = db.schema or DB_SCHEMA
     db.xpToLevel = db.xpToLevel or {}
     db.places = db.places or {}
+    db.questXP = db.questXP or {} -- [questId] = { xp, level }: rewards read from the game
     db.settings = db.settings or {}
     db.settings.bar = nil -- the old floating bar (removed); progress lives in the window now
     if db.settings.showDone == nil then db.settings.showDone = false end
     db.settings.showDungeons = nil -- dungeons have their own tab now
     if db.settings.showDoneDungeons == nil then db.settings.showDoneDungeons = false end
     if db.settings.showOutleveled == nil then db.settings.showOutleveled = false end
+    if db.settings.cards == nil then db.settings.cards = true end -- card view on Zones/Dungeons
     db.settings.sort = db.settings.sort or {}
     ns.db = db
 

@@ -220,7 +220,7 @@ local ZONE_COLUMNS = {
 local function FormatZone(r)
     local level = PlanLevel()
     local name = r.name
-    if r.recommended then name = Color("40c040", "* ") .. name end
+    if r.recommended then name = ns.Art.ICON.star .. " " .. name end
     if r.here then name = name .. Color("7fd47f", " (here)") end
     local mobs = r.mobBand
         and ns.Rules.Colorize(level, r.mobBand.median, ("%d-%d"):format(r.mobBand.low, r.mobBand.high)) or "?"
@@ -280,6 +280,145 @@ local function ZoneTooltip(owner, r)
 end
 
 ---------------------------------------------------------------------------
+-- Card view for the Zones and Dungeons tabs: two cards per row, each with a picture (the zone's
+-- map, or the dungeon's loading screen) and the numbers from the list. Click and right-click
+-- work as in the list. The order is the default one (by level); the list view can sort.
+---------------------------------------------------------------------------
+local CARD_HEIGHT, CARD_GAP = 96, 6
+local PICTURE_WIDTH, PICTURE_HEIGHT = 160, 80
+local CARD_BORDER = { 0.55, 0.45, 0.3 }
+local CARD_BORDER_RECOMMENDED = { 1, 0.82, 0 }
+local CARD_BORDER_HERE = { 0.45, 0.85, 0.45 }
+
+local function CreateCard(parent, handlers)
+    local card = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    card:SetBackdropColor(0.06, 0.05, 0.04, 0.92)
+    card:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    card:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    card:SetScript("OnClick", function(self, mouseButton) handlers.onClick(self.row, mouseButton) end)
+    card:SetScript("OnEnter", function(self) handlers.onEnter(self, self.row) end)
+    card:SetScript("OnLeave", HideTooltip)
+
+    local picture = CreateFrame("Frame", nil, card, "BackdropTemplate")
+    picture:SetSize(PICTURE_WIDTH + 4, PICTURE_HEIGHT + 4)
+    picture:SetPoint("LEFT", 8, 0)
+    picture:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+    picture:SetBackdropColor(0, 0, 0, 1)
+    card.map = ns.Art.CreateMapView(picture, PICTURE_WIDTH, PICTURE_HEIGHT)
+    card.map:SetPoint("CENTER")
+    card.screen = picture:CreateTexture(nil, "ARTWORK")
+    card.screen:SetSize(PICTURE_WIDTH, PICTURE_HEIGHT)
+    card.screen:SetPoint("CENTER")
+
+    card.name = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    card.name:SetPoint("TOPLEFT", picture, "TOPRIGHT", 10, -2)
+    card.name:SetPoint("RIGHT", -10, 0)
+    card.name:SetJustifyH("LEFT")
+    card.name:SetWordWrap(false)
+    card.levels = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    card.levels:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -5)
+    card.quests = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    card.quests:SetPoint("TOPLEFT", card.levels, "BOTTOMLEFT", 0, -6)
+    card.quests:SetPoint("RIGHT", -10, 0)
+    card.quests:SetJustifyH("LEFT")
+    card.fit = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    card.fit:SetPoint("TOPLEFT", card.quests, "BOTTOMLEFT", 0, -6)
+    card.fit:SetPoint("RIGHT", -10, 0)
+    card.fit:SetJustifyH("LEFT")
+    return card
+end
+
+local function FillCard(card, r)
+    card.row = r
+    local level = PlanLevel()
+
+    -- Picture: a dungeon's loading screen, or the zone's map.
+    local fileID, kind
+    if r.dungeon then fileID, kind = ns.Art.LoadingScreen(r.areaId) end
+    if fileID then
+        card.screen:SetTexture(fileID, nil, nil, "TRILINEAR")
+        card.screen:SetTexCoord(ns.Art.LoadingScreenCrop(kind, PICTURE_WIDTH / PICTURE_HEIGHT))
+        card.screen:Show()
+        card.map:Hide()
+    else
+        card.screen:Hide()
+        card.map:Show()
+        card.map:SetMap(ns.Map.UiMapFor(r.areaId), "cover")
+    end
+
+    local name = r.name
+    if r.recommended then name = ns.Art.ICON.star .. " " .. name end
+    if r.here then name = name .. Color("7fd47f", "  (you're here)") end
+    card.name:SetText(name)
+
+    local range = ns.Rules.Colorize(level, math.floor((r.band.low + r.band.high) / 2),
+        ("Level %d-%d"):format(r.band.low, r.band.high))
+    local enemies = r.mobBand and ("   Enemies " .. ns.Rules.Colorize(level, r.mobBand.median,
+        ("%d-%d"):format(r.mobBand.low, r.mobBand.high))) or ""
+    card.levels:SetText(range .. enemies)
+
+    card.quests:SetText(("%d quests  |  ~%s XP  |  ~%s"):format(r.quests, ns.Short(r.totalXP),
+        ns.Duration(r.minutes)))
+    local rate = r.measuredXpPerHour and Color("7fd47f", ns.Short(r.measuredXpPerHour) .. " XP/h (yours)")
+        or (ns.Short(r.xpPerHour) .. " XP/h")
+    card.fit:SetText(("%s  |  +%.1f levels  |  %s"):format(ns.Zones.FIT_LABELS[r.fit], r.levels, rate))
+
+    local border = (r.here and CARD_BORDER_HERE) or (r.recommended and CARD_BORDER_RECOMMENDED) or CARD_BORDER
+    card:SetBackdropBorderColor(border[1], border[2], border[3], 1)
+end
+
+---A scrolling grid of cards with the same SetRows / ScrollToTop as CreateList.
+---@param handlers table { onClick(row, mouseButton), onEnter(owner, row) }
+local function CreateCards(parent, handlers)
+    local cards = CreateFrame("Frame", nil, parent)
+    cards:SetAllPoints()
+
+    local scrollBox = CreateFrame("Frame", nil, cards, "WowScrollBoxList")
+    scrollBox:SetPoint("TOPLEFT", 6, -6)
+    scrollBox:SetPoint("BOTTOMRIGHT", -24, 4)
+    local scrollBar = CreateFrame("EventFrame", nil, cards, "MinimalScrollBar")
+    scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 8, 0)
+    scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 8, 0)
+
+    -- Each scroll element is one row holding two cards.
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(CARD_HEIGHT + CARD_GAP)
+    view:SetElementInitializer("Frame", function(rowFrame, pair)
+        if not rowFrame.left then
+            rowFrame.left = CreateCard(rowFrame, handlers)
+            rowFrame.left:SetPoint("TOPLEFT", 0, 0)
+            rowFrame.left:SetPoint("BOTTOMRIGHT", rowFrame, "BOTTOM", -CARD_GAP / 2, CARD_GAP)
+            rowFrame.right = CreateCard(rowFrame, handlers)
+            rowFrame.right:SetPoint("TOPLEFT", rowFrame, "TOP", CARD_GAP / 2, 0)
+            rowFrame.right:SetPoint("BOTTOMRIGHT", 0, CARD_GAP)
+        end
+        FillCard(rowFrame.left, pair[1])
+        rowFrame.right:SetShown(pair[2] ~= nil)
+        if pair[2] then FillCard(rowFrame.right, pair[2]) end
+    end)
+    ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+
+    local empty = cards:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    empty:SetPoint("CENTER", scrollBox, "CENTER")
+
+    function cards:SetRows(rows, text)
+        local pairs_ = {}
+        for i = 1, #rows, 2 do pairs_[#pairs_ + 1] = { rows[i], rows[i + 1] } end
+        scrollBox:SetDataProvider(CreateDataProvider(pairs_), ScrollBoxConstants.RetainScrollPosition)
+        empty:SetText(#rows == 0 and (text or "") or "")
+    end
+
+    function cards:ScrollToTop()
+        scrollBox:ScrollToBegin()
+    end
+
+    return cards
+end
+
+---------------------------------------------------------------------------
 -- Quests tab
 ---------------------------------------------------------------------------
 local STATUS_ORDER = { available = 1, active = 2, level = 3, locked = 4, skipped = 5, done = 6 }
@@ -295,24 +434,36 @@ local QUEST_COLUMNS = {
 }
 
 local STATUS_TEXT = {
-    available = Color("40c040", "Available"),
-    active = Color("ffd100", "In quest log"),
-    done = Color("808080", "Done"),
+    available = ns.Art.ICON.available .. " " .. Color("40c040", "Available"),
+    active = ns.Art.ICON.active .. " " .. Color("ffd100", "In quest log"),
+    done = ns.Art.ICON.done .. " " .. Color("808080", "Done"),
     skipped = Color("808080", "Not available"),
-    locked = Color("a0a0a0", "Locked"),
+    locked = ns.Art.ICON.locked .. " " .. Color("a0a0a0", "Locked"),
 }
 
 local DIFFICULTY_COLORS = { "808080", "40c040", "ffd100", "ff8040", "ff2020", [6] = "8080ff" }
 local LENGTH_COLORS = { "c0c0c0", "ffffff", "ffd100" }
 
+local function StatusText(q)
+    if q.status == "level" then return ns.Art.ICON.locked .. " " .. Color("ff8040", "From level " .. q.reqLevel) end
+    return STATUS_TEXT[q.status] or ""
+end
+
+local function DifficultyText(q)
+    -- The skull says "elite", so the label doesn't need to.
+    local label = q.elite and q.difficultyLabel:gsub(" %(elite%)", "") or q.difficultyLabel
+    local text = Color(DIFFICULTY_COLORS[q.difficulty] or "ffffff", label)
+    if q.elite then text = ns.Art.ICON.elite .. " " .. text end
+    return text
+end
+
 local function FormatQuest(q)
     local level = PlanLevel()
-    local status = STATUS_TEXT[q.status] or ""
-    if q.status == "level" then status = Color("ff8040", "From level " .. q.reqLevel) end
+    local status = StatusText(q)
     return {
         ns.Rules.Colorize(level, q.level, tostring(q.level)),
         q.name,
-        Color(DIFFICULTY_COLORS[q.difficulty] or "ffffff", q.difficultyLabel),
+        DifficultyText(q),
         Color(q.rareDrops and "ff8040" or LENGTH_COLORS[q.length],
             (q.kills > 0 and not q.rareDrops) and ("%s (%d)"):format(q.lengthLabel, q.kills) or q.lengthLabel),
         q.xp and ns.Short(q.xp) or "?",
@@ -335,11 +486,6 @@ local function ObjectiveText(o)
         right = ("drop chance unknown: ~%d kills"):format(o.kills)
     end
     return ("%s x %s"):format(count, o.name or "?"), right
-end
-
-local function StatusText(q)
-    if q.status == "level" then return Color("ff8040", "From level " .. q.reqLevel) end
-    return STATUS_TEXT[q.status] or ""
 end
 
 local STATUS_HELP = {
@@ -423,7 +569,7 @@ end
 ---------------------------------------------------------------------------
 -- Zone progress bar (top of the Quests tab)
 ---------------------------------------------------------------------------
-local PROGRESS_HEIGHT = 40
+local PROGRESS_HEIGHT = 84
 
 local function ProgressTooltip(owner)
     local p, nextZone = owner.progress, owner.nextZone
@@ -455,57 +601,66 @@ local function ProgressTooltip(owner)
     GameTooltip:Show()
 end
 
+---The zone banner on top of the Quests tab: the zone's own map art behind its name, level
+---range and the progress bar. Hover for the full breakdown.
 local function CreateProgress(parent)
     local box = CreateFrame("Frame", nil, parent)
-    box:SetPoint("TOPLEFT", 10, -6)
-    box:SetPoint("TOPRIGHT", -10, -6)
-    box:SetHeight(PROGRESS_HEIGHT - 6)
+    box:SetPoint("TOPLEFT", 4, -4)
+    box:SetPoint("TOPRIGHT", -4, -4)
+    box:SetHeight(PROGRESS_HEIGHT - 8)
     box:EnableMouse(true)
     box:SetScript("OnEnter", ProgressTooltip)
     box:SetScript("OnLeave", HideTooltip)
 
-    local bar = CreateFrame("StatusBar", nil, box)
-    bar:SetPoint("TOPLEFT", 2, -2)
-    bar:SetPoint("TOPRIGHT", -2, -2)
-    bar:SetHeight(14)
-    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    bar:SetStatusBarColor(0.25, 0.75, 0.25)
-    bar:SetMinMaxValues(0, 1)
-    local background = bar:CreateTexture(nil, "BACKGROUND")
-    background:SetAllPoints()
-    background:SetColorTexture(0, 0, 0, 0.5)
-    local border = CreateFrame("Frame", nil, bar, "BackdropTemplate")
-    border:SetPoint("TOPLEFT", -2, 2)
-    border:SetPoint("BOTTOMRIGHT", 2, -2)
-    border:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10 })
-    border:SetBackdropBorderColor(0.6, 0.6, 0.6, 0.9)
-    box.bar = bar
-
-    box.barText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    box.barText:SetPoint("CENTER")
-    box.detail = box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    box.detail:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -4)
-    box.detail:SetPoint("RIGHT", box, "RIGHT")
+    -- Layers, bottom to top: map art, then the overlay (shade + text + bar), then the border.
+    -- Child frames draw above their parent, so each layer is its own frame.
+    box.map = ns.Art.CreateMapView(box)
+    local overlay = CreateFrame("Frame", nil, box)
+    overlay:SetAllPoints()
+    overlay:SetFrameLevel(box.map:GetFrameLevel() + 3)
+    -- Darken the map, most on the left where the text is.
+    local shade = overlay:CreateTexture(nil, "BACKGROUND")
+    shade:SetAllPoints()
+    shade:SetColorTexture(1, 1, 1, 1)
+    shade:SetGradient("HORIZONTAL", CreateColor(0, 0, 0, 0.85), CreateColor(0, 0, 0, 0.45))
+    local border = CreateFrame("Frame", nil, box, "BackdropTemplate")
+    border:SetPoint("TOPLEFT", -3, 3)
+    border:SetPoint("BOTTOMRIGHT", 3, -3)
+    border:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12 })
+    border:SetBackdropBorderColor(0.7, 0.6, 0.4, 1)
+    border:SetFrameLevel(overlay:GetFrameLevel() + 5)
+    box.name = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    box.name:SetPoint("TOPLEFT", 12, -10)
+    box.range = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    box.range:SetPoint("TOPLEFT", box.name, "BOTTOMLEFT", 0, -4)
+    box.bar = ns.Art.CreateRankBar(overlay)
+    box.bar:SetPoint("TOPRIGHT", -10, -9)
+    box.detail = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    box.detail:SetPoint("BOTTOMLEFT", 12, 9)
+    box.detail:SetPoint("RIGHT", -10, 0)
     box.detail:SetJustifyH("LEFT")
     box.detail:SetWordWrap(false)
     return box
 end
 
----Fill the progress bar for a zone. `nextRows` is the cached zone ranking used to suggest
----where to go next (passed in so this doesn't rank every zone again).
-local function FillProgress(box, p, nextRows)
+---Fill the banner for a zone. `nextRows` is the cached zone ranking used to suggest where to go
+---next (passed in so this doesn't rank every zone again).
+local function FillProgress(box, areaId, p, nextRows)
     box.progress = p
     ---@type table?
     local nextZone = p and nextRows and ns.Zones.NextZone(p, nextRows(math.floor(p.finishLevel))) or nil
     box.nextZone = nextZone
+
+    box.map:SetMap(ns.Map.UiMapFor(areaId), "cover")
+    box.name:SetText(ns.Source.ZoneName(areaId))
     if not p or p.total == 0 then
-        box.bar:SetValue(0)
-        box.barText:SetText("No levelling quests here for this level")
+        box.range:SetText("")
+        box.bar:SetProgress(0, "No levelling quests here for this level")
         box.detail:SetText("")
         return
     end
-    box.bar:SetValue(p.fraction)
-    box.barText:SetText(("%d of %d quests done (%.0f%%)"):format(p.done, p.total, p.fraction * 100))
+    box.range:SetText(("Level %d-%d"):format(p.band.low, p.band.high))
+    box.bar:SetProgress(p.fraction, ("%d of %d quests done (%.0f%%)"):format(p.done, p.total, p.fraction * 100))
     local after = nextZone and ("  |  Then: |cffffffff%s|r"):format(nextZone.name) or ""
     if p.questsLeft == 0 then
         box.detail:SetText("Nothing worth doing left here" .. after)
@@ -526,6 +681,12 @@ local CHAIN_COLUMNS = {
     { title = "Starts at", width = 140 },
     { title = "XP", width = 46, justify = "RIGHT" },
     { title = "Status", width = 84 },
+}
+
+local DETAIL_MAP_WIDTH, DETAIL_MAP_HEIGHT = 225, 150
+-- Dot colours for the objectives on the small map, in objective order.
+local OBJECTIVE_COLORS = {
+    { 1, 0.25, 0.25 }, { 1, 0.6, 0.1 }, { 0.75, 0.4, 1 }, { 0.3, 0.85, 1 }, { 0.4, 1, 0.4 },
 }
 
 local function FormatChainStep(q)
@@ -561,7 +722,7 @@ local function FillDetails(questId)
 
     d.title:SetText(ns.Rules.Colorize(level, q.level, ("[%d] %s"):format(q.level, q.name)))
     d.meta:SetText(("Needs level %d  |  %s  |  %s, ~%s  |  %s  |  %s XP  |  %s"):format(q.reqLevel,
-        Color(DIFFICULTY_COLORS[q.difficulty] or "ffffff", q.difficultyLabel),
+        DifficultyText(q),
         (q.kills > 0 and not q.rareDrops) and ("%s (%d kills)"):format(q.lengthLabel, q.kills) or q.lengthLabel,
         ns.Duration(ns.Tracker.QuestMinutes(q)),
         q.elite and Color("ff8040", "Elite targets") or "No elites",
@@ -584,6 +745,38 @@ local function FillDetails(questId)
         d.finish:SetText("Hand in: unknown")
     end
     d.pinEnd:SetEnabled(finish ~= nil)
+
+    -- The small map: the zone where it starts (or ends, for quests from an item), with markers.
+    local mapSpot = start or finish
+    local uiMapID = mapSpot and Map.UiMapFor(mapSpot.areaId)
+    local hasMap = uiMapID and d.map:SetMap(uiMapID, "fit") or false
+    d.mapFrame:SetShown(hasMap)
+    if hasMap then
+        d.mapLabel:SetText(Source.ZoneName(Source.ParentZone(mapSpot.areaId)))
+        -- Where the objectives are: a dot per spawn point, a colour per objective.
+        local legend = {}
+        for i, objective in ipairs(Map.ObjectivePoints(q, uiMapID)) do
+            local color = OBJECTIVE_COLORS[(i - 1) % #OBJECTIVE_COLORS + 1]
+            d.map:AddDots(objective.points, color[1], color[2], color[3])
+            local name = objective.name
+            if objective.elsewhere then name = name .. " |cffa0a0a0(other zone)|r" end
+            legend[#legend + 1] = ns.Art.DotIcon(color[1], color[2], color[3]) .. " " .. name
+        end
+        d.mapLegend:SetText(table.concat(legend, "\n"))
+        if start and Map.UiMapFor(start.areaId) == uiMapID then
+            d.map:AddMarker(start.x, start.y, "Interface\\GossipFrame\\AvailableQuestIcon",
+                { "Quest starts here", start.name or "?", Map.Where(start) },
+                function() Map.PinQuestStart(q) end)
+        end
+        if finish and Map.UiMapFor(finish.areaId) == uiMapID then
+            local x = finish.x
+            -- Same spot as the start: nudge the ? so both stay visible.
+            if start and math.abs(start.x - finish.x) < 1.5 and math.abs(start.y - finish.y) < 1.5 then x = x + 3 end
+            d.map:AddMarker(x, finish.y, "Interface\\GossipFrame\\ActiveQuestIcon",
+                { "Hand in here", finish.name or "?", Map.Where(finish) },
+                function() Map.PinQuestEnd(q) end)
+        end
+    end
 
     local lines = {}
     for _, text in ipairs(Source.Quest.objectivesText(questId) or {}) do
@@ -665,15 +858,40 @@ local function CreateDetails(parent)
     end)
     d.pinEnd:SetPoint("LEFT", d.finish, "RIGHT", 10, 0)
 
+    -- Small map of where the quest starts and ends, top right.
+    d.mapFrame = CreateFrame("Frame", nil, c, "BackdropTemplate")
+    d.mapFrame:SetSize(DETAIL_MAP_WIDTH + 6, DETAIL_MAP_HEIGHT + 6)
+    d.mapFrame:SetPoint("TOPRIGHT", -12, -38)
+    d.mapFrame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    d.mapFrame:SetBackdropColor(0, 0, 0, 0.8)
+    d.mapFrame:SetBackdropBorderColor(0.7, 0.6, 0.4, 1)
+    d.map = ns.Art.CreateMapView(d.mapFrame, DETAIL_MAP_WIDTH, DETAIL_MAP_HEIGHT)
+    d.map:SetPoint("CENTER")
+    local labelFrame = CreateFrame("Frame", nil, d.mapFrame)
+    labelFrame:SetAllPoints(d.map)
+    labelFrame:SetFrameLevel(d.map:GetFrameLevel() + 2)
+    d.mapLabel = labelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    d.mapLabel:SetPoint("TOPLEFT", 6, -5)
+    d.mapLabel:SetShadowOffset(1, -1)
+    -- Legend: one coloured dot per objective, bottom left.
+    d.mapLegend = labelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    d.mapLegend:SetPoint("BOTTOMLEFT", 6, 5)
+    d.mapLegend:SetPoint("RIGHT", -6, 0)
+    d.mapLegend:SetJustifyH("LEFT")
+    d.mapLegend:SetShadowOffset(1, -1)
+    d.mapLegend:SetSpacing(1)
+
     d.objectives = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     d.objectives:SetPoint("TOPLEFT", d.finish, "BOTTOMLEFT", 0, -12)
-    d.objectives:SetPoint("RIGHT", c, "RIGHT", -12, 0)
+    d.objectives:SetPoint("RIGHT", d.mapFrame, "LEFT", -14, 0)
     d.objectives:SetJustifyH("LEFT")
     d.objectives:SetSpacing(2)
-    d.objectives:SetMaxLines(8)
+    d.objectives:SetMaxLines(6)
 
     d.chainHeading = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    d.chainHeading:SetPoint("TOPLEFT", d.objectives, "BOTTOMLEFT", 0, -14)
+    d.chainHeading:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -(38 + DETAIL_MAP_HEIGHT + 18))
     d.chainHeading:SetPoint("RIGHT", c, "RIGHT", -12, 0)
     d.chainHeading:SetJustifyH("LEFT")
 
@@ -718,14 +936,20 @@ function UI.Refresh()
     if not ns.Index.ready then
         frame.status:SetText(("Reading QuestieDB... %d%%"):format(ns.Index.progress * 100))
         frame.zoneList:SetRows({}, "Reading quest data, one moment...")
+        frame.zoneCards:SetRows({}, "Reading quest data, one moment...")
         frame.questList:SetRows({}, "Reading quest data, one moment...")
         return
     end
 
     frame.status:SetText(("Pace: %s  |  Data: QuestieDB %s"):format(ns.Tracker.PaceText(), ns.Source.version))
 
-    frame.zoneList:SetShown(state.tab == TAB_ZONES)
-    frame.dungeonList:SetShown(state.tab == TAB_DUNGEONS)
+    local cards = ns.db.settings.cards
+    frame.zoneList:SetShown(state.tab == TAB_ZONES and not cards)
+    frame.dungeonList:SetShown(state.tab == TAB_DUNGEONS and not cards)
+    frame.zoneCards:SetShown(state.tab == TAB_ZONES and cards)
+    frame.dungeonCards:SetShown(state.tab == TAB_DUNGEONS and cards)
+    frame.viewToggle:SetShown(state.tab == TAB_ZONES or state.tab == TAB_DUNGEONS)
+    frame.viewToggle:SetText(cards and "List view" or "Card view")
     frame.questBox:SetShown(state.tab == TAB_QUESTS)
     frame.details:SetShown(state.tab == TAB_DETAILS)
     frame.outleveledCheck:SetShown(state.tab == TAB_ZONES)
@@ -741,12 +965,15 @@ function UI.Refresh()
         end
         if wantDungeons then
             frame.heading:SetText(("Dungeons for level %d"):format(level))
-            frame.dungeonList:SetRows(rows, "No dungeons with quests left for this level.")
+            local target = cards and frame.dungeonCards or frame.dungeonList
+            target:SetRows(rows, "No dungeons with quests left for this level.")
         else
             frame.heading:SetText(("Zones for level %d"):format(level))
-            frame.zoneList:SetRows(rows, "No zones with quests for this level.")
+            local target = cards and frame.zoneCards or frame.zoneList
+            target:SetRows(rows, "No zones with quests for this level.")
         end
     elseif state.tab == TAB_DETAILS then
+        ns.QuestXP.Ask(state.quest)
         FillDetails(state.quest)
     else
         state.zone = state.zone or DefaultZone(level)
@@ -755,9 +982,10 @@ function UI.Refresh()
             frame.questList:SetRows({}, "Pick a zone on the Zones tab.")
             return
         end
+        ns.QuestXP.AskZone(state.zone, level)
         local rows = ns.Zones.QuestList(state.zone, level, ns.db.settings.showDone)
         frame.heading:SetText(("%s: %d quests"):format(ns.Source.ZoneName(state.zone), #rows))
-        FillProgress(frame.progress,
+        FillProgress(frame.progress, state.zone,
             ns.Zones.Progress(state.zone, level, level == UnitLevel("player") and UnitXP("player") or 0),
             ZoneRows)
         frame.questList:SetRows(rows, "Nothing left here for this level.")
@@ -852,14 +1080,14 @@ local function Build()
         SetTab(TAB_QUESTS)
         frame.questList:ScrollToTop()
     end
-    frame.zoneList = CreateList(frame.Inset, "zones", ZONE_COLUMNS, {
+    local zoneHandlers = {
         format = FormatZone,
         onEnter = ZoneTooltip,
         onClick = function(row, mouseButton)
             if mouseButton ~= "RightButton" then OpenZoneQuests(row) end
         end,
-    })
-    frame.dungeonList = CreateList(frame.Inset, "dungeons", ZONE_COLUMNS, {
+    }
+    local dungeonHandlers = {
         format = FormatZone,
         onEnter = ZoneTooltip,
         onClick = function(row, mouseButton)
@@ -870,7 +1098,18 @@ local function Build()
             HideTooltip()
             UI.Invalidate()
         end,
-    })
+    }
+    frame.zoneList = CreateList(frame.Inset, "zones", ZONE_COLUMNS, zoneHandlers)
+    frame.dungeonList = CreateList(frame.Inset, "dungeons", ZONE_COLUMNS, dungeonHandlers)
+    frame.zoneCards = CreateCards(frame.Inset, zoneHandlers)
+    frame.dungeonCards = CreateCards(frame.Inset, dungeonHandlers)
+
+    -- Cards or list for the Zones and Dungeons tabs (bottom right).
+    frame.viewToggle = CreateSmallButton(frame, "", 90, function()
+        ns.db.settings.cards = not ns.db.settings.cards
+        UI.Refresh()
+    end)
+    frame.viewToggle:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 4)
     frame.questBox = CreateFrame("Frame", nil, frame.Inset)
     frame.questBox:SetAllPoints()
     frame.progress = CreateProgress(frame.questBox)
@@ -941,7 +1180,7 @@ ns.On("LZ_INDEX_PROGRESS", function(progress)
 end)
 ns.On("LZ_INDEX_READY", UI.Invalidate)
 for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
-    "ZONE_CHANGED_NEW_AREA" }) do
+    "ZONE_CHANGED_NEW_AREA", "LZ_QUEST_XP_LEARNED" }) do
     ns.On(event, function()
         if frame and frame:IsShown() then InvalidateSoon() else zoneCache = {} end
     end)

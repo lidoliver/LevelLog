@@ -44,6 +44,32 @@
 - [ ] **Tested in game** (Oliver): Details layout, both pin buttons
 - ~~"Chain of the quest selected in my quest log"~~ dropped: not needed (Oliver)
 
+## Phase 4: looks (incremental, inspired by Dungeon Journal; Blizzard art only)
+- [x] Step 1: zone banner on the Quests tab (zone map art + name, range, progress), mini map on
+      the Details tab with ! start / ? hand-in markers (click = pin), profession-style progress
+      bar, icons in lists (quest status, elite skull, recommended star)
+- [ ] **Tested in game** (Oliver): step 1
+- [x] Step 2: objective locations on the Details map (dot per spawn of what you kill, loot or use,
+      colour per objective, legend); fully explored maps (Data/MapData.lua from Blizzard's
+      overlay tables via wago.tools, tools/gen-mapdata.py); dungeon loading screens in the data
+- [ ] **Tested in game** (Oliver): step 2
+- [x] Step 3: Zones and Dungeons tabs as picture cards, 2 per row (zone map / dungeon loading
+      screen cropped to its picture, name, levels, enemies, quests, XP, time, fit); "List view" /
+      "Card view" button bottom right (list keeps column sorting); Forever has no Adventure Guide
+      data, so loading screens from Data/MapData.lua
+- [ ] **Tested in game** (Oliver): step 3
+
+## Fixes
+- [x] Quest XP read from the game (QuestXP.lua): QuestieDB's XP is classic's, Forever pays dungeon
+      quests a bonus. Real rewards from the quest log, quest giver and hand-in windows; unseen
+      quests scaled by the median ratio for their kind (done in a dungeon or not). `/lz xp`.
+      Also asks the game in the background (RequestLoadQuestByID + GetQuestLogRewardXP, 12/s):
+      dungeon quests near your level after login and on level-up, the zone and quest you open.
+- [ ] **Tested in game** (Oliver): quest XP
+- [ ] Maybe: list quests done inside a dungeon but filed under an outdoor zone (65, e.g. The
+      Defias Brotherhood) on the dungeon's card too
+- [ ] Maybe: quest-page parchment on the Details tab
+
 ## Backlog
 - **Wowhead link per quest** (copyable URL; addons can't open a browser). Wowhead has a
   `/forever/` section; check the exact quest URL format in a browser first.
