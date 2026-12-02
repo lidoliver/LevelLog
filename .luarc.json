@@ -1,0 +1,23 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.1",
+  "workspace.library": [
+    "/home/oliverf/Projects/vscode-wow-api/Annotations/Core",
+    "/home/oliverf/Projects/vscode-wow-api/Annotations/FrameXML"
+  ],
+  "workspace.checkThirdParty": false,
+  "diagnostics.globals": [
+    "LevelzoneDB",
+    "LevelzoneCharDB",
+    "SLASH_LEVELZONE1",
+    "SLASH_LEVELZONE2",
+    "SlashCmdList",
+    "LibQuestieDB",
+    "QuestDifficultyColors",
+    "COMBATLOG_XPGAIN_FIRSTPERSON",
+    "issecretvalue"
+  ],
+  "workspace.ignoreDir": [
+    "tools"
+  ]
+}

@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: Levelzone
+## Notes: Where to level next: zones for your level, enemy levels, quests and XP estimates. Reads quest data from QuestieDB.
+## Author: lidoliver
+## Version: 0.0.1
+## Dependencies: QuestieDB
+## SavedVariables: LevelzoneDB
+## SavedVariablesPerCharacter: LevelzoneCharDB
+
+Core.lua
+Source.lua
+Rules.lua
+Index.lua
+Quests.lua
+Tracker.lua
+Zones.lua

@@ -1,0 +1,5 @@
+.DS_Store
+*.swp
+
+# Local notes for Claude Code, not part of the addon
+CLAUDE.md
