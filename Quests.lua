@@ -9,28 +9,102 @@ local _, ns = ...
 local Quests = {}
 ns.Quests = Quests
 
-local floor, max = math.floor, math.max
+local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 
--- When the objective text has no numbers, assume this many kills/items per objective.
+-- When the objective text has no number for an objective, assume this many kills/items.
 local DEFAULT_OBJECTIVE_COUNT = 8
--- Item objectives: drop rates aren't in the data, so assume each item takes this many kills.
-local KILLS_PER_ITEM = 1.5
+-- Item objective with no known drop chance: assume each item takes this many kills.
+local KILLS_PER_ITEM_GUESS = 1.5
+-- Very low drop chances in the data are usually noise; don't let one turn into 500 kills.
+local MAX_KILLS_PER_OBJECTIVE = 150
 
 local static = {} -- [questId] = facts that never change
 
----Numbers in the objective text, e.g. "kill 15 Defias Trappers and 15 Defias Smugglers" -> 30.
----Ignores numbers above 100 (those are rarely counts).
-local function CountFromText(lines)
-    local total, found = 0, 0
-    for _, line in ipairs(lines or {}) do
-        for number in tostring(line):gmatch("(%d+)") do
-            local n = tonumber(number)
-            if n and n >= 1 and n <= 100 then
-                total, found = total + n, found + 1
-            end
+---Escape Lua pattern characters in a name.
+local function Literal(text)
+    return (text:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"))
+end
+
+-- Counts written as words ("Bring five Centipaar insect parts"). English only: QuestieDB's
+-- objective text is English unless a translation is loaded, and then we fall back to digits.
+local NUMBER_WORDS = {
+    one = 1, two = 2, three = 3, four = 4, five = 5, six = 6, seven = 7, eight = 8, nine = 9,
+    ten = 10, eleven = 11, twelve = 12, thirteen = 13, fourteen = 14, fifteen = 15, sixteen = 16,
+    seventeen = 17, eighteen = 18, nineteen = 19, twenty = 20, thirty = 30, forty = 40, fifty = 50,
+    dozen = 12,
+}
+
+---A count token: digits (1-100) or a number word.
+local function ToCount(token)
+    local n = tonumber(token) or NUMBER_WORDS[token:lower()]
+    if n and n >= 1 and n <= 100 then return n end
+    return nil
+end
+
+---The number written just before `name` in the objective text, e.g. "Bring 8 Painted Gnoll
+---Armbands" -> 8 for "Painted Gnoll Armband". Matches without the last two letters, so plurals
+---("Wolves" for "Wolf") still match, and ignores case ("five Centipaar insect parts").
+---@param text string lowercased objective text
+---@param name string?
+---@return number?
+local function CountFor(text, name)
+    if not name or name == "" then return nil end
+    name = name:lower()
+    local stem = #name > 4 and name:sub(1, #name - 2) or name
+    local token = text:match("(%w+)%s+" .. Literal(stem))
+    return token and ToCount(token) or nil
+end
+
+---All the counts in the objective text, summed.
+local function TextTotal(text)
+    local total = 0
+    for token in text:gmatch("(%w+)") do
+        total = total + (ToCount(token) or 0)
+    end
+    return total
+end
+
+---Which NPCs you'd realistically kill for an item: droppers with a known chance, preferably
+---in the quest's zone, and not rares when normal mobs drop it too. Returns their average chance
+---(0-1), average level, whether any is elite, and the data source.
+local function DropTargets(itemId, zone)
+    local Source = ns.Source
+    local Npc = Source.Npc
+    local candidates = {}
+    for _, npcId in ipairs(Source.Item.npcDrops(itemId) or {}) do
+        local chance, source = Source.DropChance(itemId, npcId)
+        if chance and chance > 0 then
+            local npcZone = Npc.zoneID(npcId)
+            candidates[#candidates + 1] = {
+                id = npcId, chance = chance / 100, source = source,
+                rank = Npc.rank(npcId) or 0,
+                local_ = zone and npcZone and Source.ParentZone(npcZone) == zone,
+            }
         end
     end
-    return total, found
+    -- Narrow down step by step, but never to nothing.
+    local function Keep(list, test)
+        local kept = {}
+        for _, c in ipairs(list) do if test(c) then kept[#kept + 1] = c end end
+        return #kept > 0 and kept or list
+    end
+    candidates = Keep(candidates, function(c) return c.local_ end)
+    candidates = Keep(candidates, function(c) return c.rank ~= 2 and c.rank ~= 4 end) -- skip rares
+    if #candidates == 0 then return nil end
+
+    local chanceSum, levelSum, levelCount, elite = 0, 0, 0, false
+    for _, c in ipairs(candidates) do
+        chanceSum = chanceSum + c.chance
+        local level = Source.NpcLevel(c.id)
+        if level then levelSum, levelCount = levelSum + level, levelCount + 1 end
+        if c.rank == 1 or c.rank == 3 then elite = true end
+    end
+    return {
+        chance = chanceSum / #candidates,
+        level = levelCount > 0 and levelSum / levelCount or nil,
+        elite = elite,
+        source = candidates[1].source,
+    }
 end
 
 ---Facts about a quest that don't depend on the player's level.
@@ -73,46 +147,80 @@ function Quests.Static(questId)
         info.startsFromItem = true
     end
 
-    -- What you fight: creature objectives directly, item objectives through their drop sources.
+    -- What you fight: kill objectives directly, item objectives through the mobs that drop them.
     local objectives = Quest.objectives(questId) or {}
-    local targets, elite = {}, false
-    local creatureObjectives, itemObjectives = 0, 0
+    local list = {}
     for _, objective in ipairs(objectives[1] or {}) do
-        creatureObjectives = creatureObjectives + 1
-        targets[#targets + 1] = objective[1]
+        list[#list + 1] = { kind = "kill", npc = objective[1], name = Npc.name(objective[1]) }
     end
     for _, objective in ipairs(objectives[5] or {}) do -- kill credit: several NPCs count as one
-        creatureObjectives = creatureObjectives + 1
-        targets[#targets + 1] = objective[2] or (objective[1] and objective[1][1])
+        local npc = objective[2] or (objective[1] and objective[1][1])
+        list[#list + 1] = { kind = "kill", npc = npc, name = objective[3] or Npc.name(npc) }
     end
     for _, objective in ipairs(objectives[3] or {}) do
-        local drops = Item.npcDrops(objective[1])
-        if drops and drops[1] then
-            itemObjectives = itemObjectives + 1
-            targets[#targets + 1] = drops[1]
+        if Item.npcDrops(objective[1]) then
+            list[#list + 1] = { kind = "item", item = objective[1], name = Item.name(objective[1]) }
         end
     end
 
-    local levelSum, levelCount = 0, 0
-    for _, npcId in ipairs(targets) do
-        local level = Source.NpcLevel(npcId)
-        if level then levelSum, levelCount = levelSum + level, levelCount + 1 end
-        local rank = Npc.rank(npcId)
-        if rank == 1 or rank == 2 or rank == 3 then elite = true end
+    -- How many of each: matched by name in the objective text. Counts we couldn't match are
+    -- shared out between the objectives we couldn't match either. Text with no count at all
+    -- means one specific thing ("Bring Tharil'zun's Head", "kill Bellygrub"): count 1.
+    -- Only with no text at all do we guess.
+    local text = table.concat(Quest.objectivesText(questId) or {}, " "):lower()
+    local matchedSum, unmatched = 0, 0
+    for _, o in ipairs(list) do
+        o.count = CountFor(text, o.name)
+        if o.count then matchedSum = matchedSum + o.count else unmatched = unmatched + 1 end
     end
+    if unmatched > 0 then
+        local leftover = TextTotal(text) - matchedSum
+        local share, guessed
+        if leftover > 0 then
+            share = max(1, floor(leftover / unmatched + 0.5))
+        elseif text ~= "" then
+            share = 1
+        else
+            share, guessed = DEFAULT_OBJECTIVE_COUNT, true
+        end
+        for _, o in ipairs(list) do
+            if not o.count then o.count, o.countGuessed = share, guessed end
+        end
+    end
+
+    -- Turn every objective into kills, with the level of what you kill.
+    local kills, levelSum, levelCount, elite, guessed = 0, 0, 0, false, false
+    for _, o in ipairs(list) do
+        local level
+        if o.kind == "kill" then
+            o.kills = o.count
+            level = Source.NpcLevel(o.npc)
+            local rank = Npc.rank(o.npc)
+            if rank == 1 or rank == 2 or rank == 3 then elite = true end
+        else
+            local target = DropTargets(o.item, zone)
+            if target then
+                o.chance, o.source = target.chance, target.source
+                o.kills = min(ceil(o.count / target.chance), MAX_KILLS_PER_OBJECTIVE)
+                level = target.level
+                if target.elite then elite = true end
+            else
+                o.kills = ceil(o.count * KILLS_PER_ITEM_GUESS)
+                o.chanceUnknown, guessed = true, true
+                local dropper = Item.npcDrops(o.item)[1]
+                level = dropper and Source.NpcLevel(dropper)
+            end
+        end
+        if o.countGuessed then guessed = true end
+        kills = kills + o.kills
+        if level then levelSum, levelCount = levelSum + level, levelCount + 1 end
+    end
+
+    info.objectives = list
+    info.kills = kills
+    info.killsGuessed = guessed
     info.elite = elite
     info.targetLevel = levelCount > 0 and levelSum / levelCount or nil
-
-    local objectiveCount = creatureObjectives + itemObjectives
-    if objectiveCount > 0 then
-        local total, found = CountFromText(Quest.objectivesText(questId))
-        if found == 0 then total = DEFAULT_OBJECTIVE_COUNT * objectiveCount end
-        -- Split the counted total between creature and item objectives by how many there are.
-        local perObjective = total / max(found, objectiveCount)
-        info.kills = floor(perObjective * creatureObjectives + perObjective * itemObjectives * KILLS_PER_ITEM + 0.5)
-    else
-        info.kills = 0
-    end
 
     static[questId] = info
     return info
@@ -171,6 +279,7 @@ function Quests.Info(questId, playerLevel)
         info.killXP = 0
     end
     info.difficulty, info.difficultyLabel = Rules.QuestDifficulty(base, playerLevel)
+    info.length, info.lengthLabel = Rules.QuestLength(base)
     return info
 end
 

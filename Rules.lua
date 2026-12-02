@@ -173,9 +173,9 @@ end
 -- Ratings shown in the UI, easiest first.
 Rules.DIFFICULTY_LABELS = { "Trivial", "Easy", "Normal", "Hard", "Very hard" }
 
----How hard a quest is for a player of `playerLevel`.
----Starts from the level gap, then adds for elite targets and length. Dungeon quests are
----always "Group".
+---How hard a quest is for a player of `playerLevel`: the level gap, plus one step for elite
+---targets. Length is rated separately (Rules.QuestLength): a long quest isn't a hard one.
+---Dungeon quests are always "Group".
 ---@param info table from ns.Quests.Info
 ---@param playerLevel integer
 ---@return integer score 1-5 (6 = group/dungeon)
@@ -190,9 +190,23 @@ function Rules.QuestDifficulty(info, playerLevel)
     elseif gap <= 3 then score = 4
     else score = 5 end
     if info.elite then score = score + 1 end
-    if (info.kills or 0) >= 25 then score = score + 1 end
     score = min(score, 5)
     local label = Rules.DIFFICULTY_LABELS[score]
     if info.elite then label = label .. " (elite)" end
     return score, label
+end
+
+-- Length by estimated kills (item objectives already count as kills, see Quests.lua).
+Rules.LENGTH_LABELS = { "Short", "Medium", "Long" }
+local MEDIUM_KILLS, LONG_KILLS = 11, 21
+
+---How long a quest takes, from its estimated number of kills. Quests with no kills
+---(deliveries, talking, using objects) count as short.
+---@param info table from ns.Quests.Static
+---@return integer length 1 short, 2 medium, 3 long
+---@return string label
+function Rules.QuestLength(info)
+    local kills = info.kills or 0
+    local length = (kills >= LONG_KILLS and 3) or (kills >= MEDIUM_KILLS and 2) or 1
+    return length, Rules.LENGTH_LABELS[length]
 end

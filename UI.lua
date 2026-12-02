@@ -1,0 +1,524 @@
+-- Levelzone: UI
+-- The main window: a Blizzard-style frame with two tabs.
+--   Zones  - every zone that fits the chosen level, best first. Click one to see its quests.
+--   Quests - the quests in one zone with level, difficulty, XP and status.
+-- Built from Blizzard's own templates (ButtonFrameTemplate, PanelTabButtonTemplate,
+-- WowScrollBoxList, MinimalScrollBar) by calling them, not copying them.
+-- Original code.
+
+local _, ns = ...
+
+local UI = {}
+ns.UI = UI
+
+local WIDTH, HEIGHT = 820, 520
+local ROW_HEIGHT = 18
+local COL_GAP = 6
+local MAP_ICON = "Interface\\Icons\\INV_Misc_Map_01"
+
+local TAB_ZONES, TAB_QUESTS = 1, 2
+
+local frame                 -- created on first open
+local state = {
+    level = nil,            -- level being planned for; nil = your own level
+    zone = nil,             -- areaId shown on the Quests tab
+    tab = TAB_ZONES,
+}
+local zoneCache = {}        -- [level] = rows from Zones.Evaluate, cleared when anything changes
+
+local function PlanLevel()
+    return state.level or UnitLevel("player")
+end
+
+local function HideTooltip()
+    GameTooltip:Hide()
+end
+
+local function Color(hex, text)
+    return "|cff" .. hex .. text .. "|r"
+end
+
+---------------------------------------------------------------------------
+-- A scrolling list with a header row and fixed columns.
+-- columns: { { title, width, justify } }, handlers: { format(row) -> {cells}, onClick, onEnter }
+---------------------------------------------------------------------------
+local function CreateList(parent, columns, handlers)
+    local list = CreateFrame("Frame", nil, parent)
+    list:SetAllPoints()
+
+    local header = CreateFrame("Frame", nil, list)
+    header:SetPoint("TOPLEFT", 6, -6)
+    header:SetPoint("TOPRIGHT", -24, -6)
+    header:SetHeight(16)
+    local x = 4
+    for _, col in ipairs(columns) do
+        local text = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        text:SetPoint("LEFT", header, "LEFT", x, 0)
+        text:SetWidth(col.width)
+        text:SetJustifyH(col.justify or "LEFT")
+        text:SetText(col.title)
+        x = x + col.width + COL_GAP
+    end
+
+    local scrollBox = CreateFrame("Frame", nil, list, "WowScrollBoxList")
+    scrollBox:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
+    scrollBox:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", -24, 4)
+
+    local scrollBar = CreateFrame("EventFrame", nil, list, "MinimalScrollBar")
+    scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 8, 0)
+    scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 8, 0)
+
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(ROW_HEIGHT)
+    view:SetElementInitializer("Button", function(button, row)
+        if not button.cells then
+            button.cells = {}
+            local cx = 4
+            for i, col in ipairs(columns) do
+                local cell = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                cell:SetPoint("LEFT", button, "LEFT", cx, 0)
+                cell:SetWidth(col.width)
+                cell:SetJustifyH(col.justify or "LEFT")
+                cell:SetWordWrap(false)
+                button.cells[i] = cell
+                cx = cx + col.width + COL_GAP
+            end
+            button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+            button:RegisterForClicks("LeftButtonUp")
+            button:SetScript("OnClick", function(self)
+                if handlers.onClick then handlers.onClick(self.row) end
+            end)
+            button:SetScript("OnEnter", function(self)
+                if handlers.onEnter then handlers.onEnter(self, self.row) end
+            end)
+            button:SetScript("OnLeave", HideTooltip)
+        end
+        button.row = row
+        local cells = handlers.format(row)
+        for i, cell in ipairs(button.cells) do
+            cell:SetText(cells[i] or "")
+        end
+    end)
+    ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+
+    local empty = list:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    empty:SetPoint("CENTER", scrollBox, "CENTER")
+
+    ---@param rows table[]
+    ---@param emptyText string?
+    function list:SetRows(rows, emptyText)
+        scrollBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
+        empty:SetText(#rows == 0 and (emptyText or "") or "")
+    end
+
+    function list:ScrollToTop()
+        scrollBox:ScrollToBegin()
+    end
+
+    return list
+end
+
+---------------------------------------------------------------------------
+-- Zones tab
+---------------------------------------------------------------------------
+local ZONE_COLUMNS = {
+    { title = "Zone", width = 190 },
+    { title = "Level", width = 50, justify = "CENTER" },
+    { title = "Enemies", width = 56, justify = "CENTER" },
+    { title = "Quests", width = 46, justify = "RIGHT" },
+    { title = "XP", width = 56, justify = "RIGHT" },
+    { title = "Time", width = 56, justify = "RIGHT" },
+    { title = "XP/hour", width = 56, justify = "RIGHT" },
+    { title = "Levels", width = 46, justify = "RIGHT" },
+    { title = "Fit", width = 90, justify = "CENTER" },
+}
+
+local function FormatZone(r)
+    local level = PlanLevel()
+    local name = r.name
+    if r.recommended then name = Color("40c040", "* ") .. name end
+    if r.here then name = name .. Color("7fd47f", " (here)") end
+    local mobs = r.mobBand
+        and ns.Rules.Colorize(level, r.mobBand.median, ("%d-%d"):format(r.mobBand.low, r.mobBand.high)) or "?"
+    local rate = r.measuredXpPerHour and Color("7fd47f", ns.Short(r.measuredXpPerHour)) or ns.Short(r.xpPerHour)
+    return {
+        name,
+        ns.Rules.Colorize(level, math.floor((r.band.low + r.band.high) / 2), ("%d-%d"):format(r.band.low, r.band.high)),
+        mobs,
+        tostring(r.quests),
+        ns.Short(r.totalXP),
+        ns.Duration(r.minutes),
+        rate,
+        ("%.1f"):format(r.levels),
+        ns.Zones.FIT_LABELS[r.fit],
+    }
+end
+
+local BAND_SOURCES = {
+    game = "from the game",
+    quests = "from its quest levels",
+    mobs = "from its enemy levels",
+}
+
+local function ZoneTooltip(owner, r)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(r.name)
+    GameTooltip:AddDoubleLine("Zone level", ("%d-%d (%s)"):format(r.band.low, r.band.high, BAND_SOURCES[r.bandSource]),
+        1, 1, 1, 1, 1, 1)
+    if r.mobBand then
+        GameTooltip:AddDoubleLine("Enemies", ("%d-%d, mostly %d, %d%% elite"):format(
+            r.mobBand.low, r.mobBand.high, r.mobBand.median, r.mobBand.eliteShare * 100 + 0.5), 1, 1, 1, 1, 1, 1)
+    end
+    GameTooltip:AddDoubleLine("Quests left for you", tostring(r.quests), 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Quest XP", ns.Short(r.questXP), 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Kill XP from objectives", "~" .. ns.Short(r.killXP), 1, 1, 1, 1, 1, 1)
+    if r.unknownXP > 0 then
+        GameTooltip:AddLine(("%d quests have no XP data and count as 0."):format(r.unknownXP), 0.6, 0.6, 0.6, true)
+    end
+    GameTooltip:AddLine(" ")
+    local minutes = ns.Tracker.MinutesPerQuest()
+    GameTooltip:AddLine(("Time assumes %s per quest (%s)."):format(ns.Duration(minutes),
+        r.paceMeasured and "your pace" or "default until you finish 5 quests"), 0.6, 0.6, 0.6, true)
+    if r.measured and r.measured.seconds > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("You here so far", 0.5, 0.83, 0.5)
+        GameTooltip:AddDoubleLine("Active time", ns.Duration(r.measured.seconds / 60), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("XP earned", ns.Short(r.measured.xp), 1, 1, 1, 1, 1, 1)
+        if r.measuredXpPerHour then
+            GameTooltip:AddDoubleLine("Your XP/hour", ns.Short(r.measuredXpPerHour), 1, 1, 1, 1, 1, 1)
+        end
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Click to see the quests.", 0, 1, 0)
+    GameTooltip:Show()
+end
+
+---------------------------------------------------------------------------
+-- Quests tab
+---------------------------------------------------------------------------
+local QUEST_COLUMNS = {
+    { title = "Lvl", width = 30, justify = "CENTER" },
+    { title = "Quest", width = 220 },
+    { title = "Difficulty", width = 96 },
+    { title = "Length", width = 76 },
+    { title = "XP", width = 46, justify = "RIGHT" },
+    { title = "Starts at", width = 150 },
+    { title = "Status", width = 84 },
+}
+
+local STATUS_TEXT = {
+    available = Color("40c040", "Available"),
+    active = Color("ffd100", "In quest log"),
+    done = Color("808080", "Done"),
+    skipped = Color("808080", "Not available"),
+    locked = Color("a0a0a0", "Locked"),
+}
+
+local DIFFICULTY_COLORS = { "808080", "40c040", "ffd100", "ff8040", "ff2020", [6] = "8080ff" }
+local LENGTH_COLORS = { "c0c0c0", "ffffff", "ffd100" }
+
+local function FormatQuest(q)
+    local level = PlanLevel()
+    local status = STATUS_TEXT[q.status] or ""
+    if q.status == "level" then status = Color("ff8040", "From level " .. q.reqLevel) end
+    return {
+        ns.Rules.Colorize(level, q.level, tostring(q.level)),
+        q.name,
+        Color(DIFFICULTY_COLORS[q.difficulty] or "ffffff", q.difficultyLabel),
+        Color(LENGTH_COLORS[q.length], q.kills > 0 and ("%s (%d)"):format(q.lengthLabel, q.kills) or q.lengthLabel),
+        q.xp and ns.Short(q.xp) or "?",
+        q.starter or "",
+        status,
+    }
+end
+
+local STATUS_HELP = {
+    available = "You can pick this up now.",
+    active = "It's in your quest log.",
+    done = "You've done this one.",
+    skipped = "You took a quest that rules this one out.",
+    locked = "You need to finish an earlier quest first.",
+}
+
+local function QuestTooltip(owner, q)
+    local level = PlanLevel()
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(q.name)
+    GameTooltip:AddDoubleLine("Quest level", tostring(q.level), 1, 1, 1, ns.Rules.LevelColor(level, q.level))
+    GameTooltip:AddDoubleLine("Needs level", tostring(q.reqLevel), 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Difficulty", q.difficultyLabel, 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Length", q.lengthLabel, 1, 1, 1, 1, 1, 1)
+    if q.xp then
+        GameTooltip:AddDoubleLine(("XP at level %d"):format(level), ns.Short(q.xp), 1, 1, 1, 1, 1, 1)
+    end
+    if #q.objectives > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Objectives", 0.5, 0.83, 0.5)
+        for _, o in ipairs(q.objectives) do
+            local count = (o.countGuessed and "~" or "") .. o.count
+            local right
+            if o.kind == "kill" then
+                right = ("%s kills"):format(count)
+            elseif o.chance then
+                right = ("%.0f%% drop: ~%d kills"):format(o.chance * 100, o.kills)
+            else
+                right = ("drop chance unknown: ~%d kills"):format(o.kills)
+            end
+            GameTooltip:AddDoubleLine(("%s x %s"):format(count, o.name or "?"), right, 1, 1, 1, 0.8, 0.8, 0.8)
+        end
+        GameTooltip:AddDoubleLine("Total", ("~%d kills, about %s XP"):format(q.kills, ns.Short(q.killXP)),
+            1, 1, 1, 1, 1, 1)
+        if q.killsGuessed then
+            GameTooltip:AddLine("~ means a guess: the data had no count or drop chance.", 0.6, 0.6, 0.6, true)
+        end
+    end
+    if q.targetLevel then
+        GameTooltip:AddDoubleLine("Enemy level", ("%.0f"):format(q.targetLevel), 1, 1, 1,
+            ns.Rules.LevelColor(level, math.floor(q.targetLevel + 0.5)))
+    end
+    if q.starter then
+        GameTooltip:AddDoubleLine(q.startsFromItem and "Starts from item" or "Quest giver", q.starter, 1, 1, 1, 1, 1, 1)
+    end
+    GameTooltip:AddLine(" ")
+    if q.status == "level" then
+        GameTooltip:AddLine(("Opens at level %d."):format(q.reqLevel), 1, 0.5, 0.25)
+    elseif STATUS_HELP[q.status] then
+        GameTooltip:AddLine(STATUS_HELP[q.status], 0.8, 0.8, 0.8)
+    end
+    if q.elite then
+        GameTooltip:AddLine("Has elite or boss targets: bring a group or be careful.", 1, 0.5, 0.25, true)
+    end
+    GameTooltip:AddLine(("Quest ID %d"):format(q.id), 0.5, 0.5, 0.5)
+    GameTooltip:Show()
+end
+
+---------------------------------------------------------------------------
+-- Refresh
+---------------------------------------------------------------------------
+local function ZoneRows(level)
+    local rows = zoneCache[level]
+    if not rows then
+        rows = ns.Zones.Evaluate(level, level == UnitLevel("player") and UnitXP("player") or 0)
+        zoneCache[level] = rows
+    end
+    return rows
+end
+
+local function DefaultZone(level)
+    local here = ns.Source.CurrentZone()
+    if here and ns.Index.zones[here] then return here end
+    local first = ZoneRows(level)[1]
+    return first and first.areaId
+end
+
+function UI.Refresh()
+    if not frame or not frame:IsShown() then return end
+    local level = PlanLevel()
+    frame.levelText:SetText(tostring(level))
+    frame.resetLevel:SetEnabled(state.level ~= nil)
+
+    if not ns.Index.ready then
+        frame.status:SetText(("Reading QuestieDB... %d%%"):format(ns.Index.progress * 100))
+        frame.zoneList:SetRows({}, "Reading quest data, one moment...")
+        frame.questList:SetRows({}, "Reading quest data, one moment...")
+        return
+    end
+
+    local minutes, measured = ns.Tracker.MinutesPerQuest()
+    frame.status:SetText(("Pace: %s per quest (%s)  |  Data: QuestieDB %s"):format(
+        ns.Duration(minutes), measured and "yours" or "default", ns.Source.version))
+
+    frame.zoneList:SetShown(state.tab == TAB_ZONES)
+    frame.questList:SetShown(state.tab == TAB_QUESTS)
+    frame.dungeonCheck:SetShown(state.tab == TAB_ZONES)
+    frame.doneCheck:SetShown(state.tab == TAB_QUESTS)
+    PanelTemplates_SetTab(frame, state.tab)
+
+    if state.tab == TAB_ZONES then
+        frame.heading:SetText(("Zones for level %d"):format(level))
+        frame.zoneList:SetRows(ZoneRows(level), "No zones with quests for this level.")
+    else
+        state.zone = state.zone or DefaultZone(level)
+        if not state.zone then
+            frame.heading:SetText("Quests")
+            frame.questList:SetRows({}, "Pick a zone on the Zones tab.")
+            return
+        end
+        local rows = ns.Zones.QuestList(state.zone, level, ns.db.settings.showDone)
+        frame.heading:SetText(("%s: %d quests"):format(ns.Source.ZoneName(state.zone), #rows))
+        frame.questList:SetRows(rows, "Nothing left here for this level.")
+    end
+end
+
+---Forget cached rankings (quests done, level changed...) and redraw.
+function UI.Invalidate()
+    zoneCache = {}
+    UI.Refresh()
+end
+
+local pending = false
+---Invalidate a moment later, so a burst of events causes one refresh.
+local function InvalidateSoon()
+    if pending then return end
+    pending = true
+    C_Timer.After(0.5, function()
+        pending = false
+        UI.Invalidate()
+    end)
+end
+
+local function SetTab(tab)
+    state.tab = tab
+    PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
+    UI.Refresh()
+end
+
+local function SetPlanLevel(level)
+    local mine = UnitLevel("player")
+    level = math.max(1, math.min(level, GetMaxPlayerLevel()))
+    state.level = level ~= mine and level or nil
+    UI.Refresh()
+end
+
+---------------------------------------------------------------------------
+-- Building the window (once, on first open)
+---------------------------------------------------------------------------
+local function CreateCheck(parent, label, onClick)
+    local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    check:SetSize(24, 24)
+    check.Text:SetText(label)
+    check:SetScript("OnClick", function(self)
+        onClick(self:GetChecked())
+        UI.Refresh()
+    end)
+    return check
+end
+
+local function CreateSmallButton(parent, text, width, onClick)
+    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    button:SetSize(width, 22)
+    button:SetText(text)
+    button:SetScript("OnClick", onClick)
+    return button
+end
+
+local function Build()
+    frame = CreateFrame("Frame", "LevelzoneFrame", UIParent, "ButtonFrameTemplate")
+    frame:SetSize(WIDTH, HEIGHT)
+    frame:SetPoint("CENTER")
+    frame:SetFrameStrata("HIGH")
+    frame:SetToplevel(true)
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetTitle("Levelzone")
+    frame:SetPortraitToAsset(MAP_ICON)
+    frame:Hide()
+    tinsert(UISpecialFrames, "LevelzoneFrame") -- Escape closes it
+
+    -- Top bar: heading, level picker, filters.
+    frame.heading = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame.heading:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -34)
+
+    frame.resetLevel = CreateSmallButton(frame, "Mine", 50, function() SetPlanLevel(UnitLevel("player")) end)
+    frame.resetLevel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -30)
+    local nextLevel = CreateSmallButton(frame, ">", 24, function() SetPlanLevel(PlanLevel() + 1) end)
+    nextLevel:SetPoint("RIGHT", frame.resetLevel, "LEFT", -4, 0)
+    frame.levelText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    frame.levelText:SetPoint("RIGHT", nextLevel, "LEFT", -6, 0)
+    frame.levelText:SetWidth(24)
+    local prevLevel = CreateSmallButton(frame, "<", 24, function() SetPlanLevel(PlanLevel() - 1) end)
+    prevLevel:SetPoint("RIGHT", frame.levelText, "LEFT", -6, 0)
+    local levelLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    levelLabel:SetPoint("RIGHT", prevLevel, "LEFT", -6, 0)
+    levelLabel:SetText("Plan for level")
+
+    frame.dungeonCheck = CreateCheck(frame, "Dungeons", function(checked) ns.db.settings.showDungeons = checked; zoneCache = {} end)
+    frame.dungeonCheck:SetPoint("RIGHT", levelLabel, "LEFT", -90, 0)
+    frame.dungeonCheck:SetChecked(ns.db.settings.showDungeons)
+    frame.doneCheck = CreateCheck(frame, "Done and gray", function(checked) ns.db.settings.showDone = checked end)
+    frame.doneCheck:SetPoint("RIGHT", levelLabel, "LEFT", -110, 0)
+    frame.doneCheck:SetChecked(ns.db.settings.showDone)
+
+    -- Bottom bar.
+    frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    frame.status:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 8)
+
+    -- Lists live inside the inset.
+    frame.zoneList = CreateList(frame.Inset, ZONE_COLUMNS, {
+        format = FormatZone,
+        onEnter = ZoneTooltip,
+        onClick = function(row)
+            state.zone = row.areaId
+            SetTab(TAB_QUESTS)
+            frame.questList:ScrollToTop()
+        end,
+    })
+    frame.questList = CreateList(frame.Inset, QUEST_COLUMNS, {
+        format = FormatQuest,
+        onEnter = QuestTooltip,
+    })
+
+    -- Tabs under the frame, like Blizzard's windows.
+    local tabNames = { "Zones", "Quests" }
+    for i, name in ipairs(tabNames) do
+        local tab = CreateFrame("Button", "LevelzoneFrameTab" .. i, frame, "PanelTabButtonTemplate")
+        tab:SetID(i)
+        tab:SetText(name)
+        tab:SetScript("OnClick", function(self) SetTab(self:GetID()) end)
+    end
+    frame.Tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 5, 2)
+    PanelTemplates_SetNumTabs(frame, #tabNames)
+    PanelTemplates_AnchorTabs(frame)
+    PanelTemplates_SetTab(frame, state.tab)
+
+    frame:SetScript("OnShow", function()
+        PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
+        UI.Invalidate()
+    end)
+    frame:SetScript("OnHide", function()
+        PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
+    end)
+end
+
+function UI.Toggle()
+    if not ns.Source.lib then
+        ns.Print("QuestieDB isn't available, so there's nothing to show.")
+        return
+    end
+    if not frame then Build() end
+    frame:SetShown(not frame:IsShown())
+end
+
+---Open the window on a tab (used by slash commands).
+function UI.Show(tab)
+    if not ns.Source.lib then return end
+    if not frame then Build() end
+    state.tab = tab or state.tab
+    if frame:IsShown() then UI.Refresh() else frame:Show() end
+end
+
+---------------------------------------------------------------------------
+-- Keep it current while open.
+---------------------------------------------------------------------------
+-- While indexing, only the status line changes; the lists stay as they are.
+ns.On("LZ_INDEX_PROGRESS", function(progress)
+    if frame and frame:IsShown() then
+        frame.status:SetText(("Reading QuestieDB... %d%%"):format(progress * 100))
+    end
+end)
+ns.On("LZ_INDEX_READY", UI.Invalidate)
+for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
+    "ZONE_CHANGED_NEW_AREA" }) do
+    ns.On(event, function()
+        if frame and frame:IsShown() then InvalidateSoon() else zoneCache = {} end
+    end)
+end
+
+ns.AddCommand("quests", "open the window on the quests of this zone", function()
+    state.zone = nil
+    UI.Show(TAB_QUESTS)
+end)

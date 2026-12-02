@@ -15,7 +15,16 @@
     "LibQuestieDB",
     "QuestDifficultyColors",
     "COMBATLOG_XPGAIN_FIRSTPERSON",
-    "issecretvalue"
+    "issecretvalue",
+    "UISpecialFrames",
+    "SOUNDKIT",
+    "CreateDataProvider",
+    "CreateScrollBoxListLinearView",
+    "PanelTemplates_AnchorTabs",
+    "PanelTemplates_SetNumTabs",
+    "PanelTemplates_SetTab",
+    "ScrollBoxConstants",
+    "ScrollUtil"
   ],
   "workspace.ignoreDir": [
     "tools"

@@ -27,6 +27,11 @@ Each borrowed item gets an entry like this:
   Its LICENSE.md: GPL-3.0 for new contributions; older data partly "all rights reserved", which is
   why we read it in place instead of copying it (checked 2026-12-02, QuestieDB 1.1.9).
   https://github.com/Questie/Questie
+- **Drop chances** (read from QuestieDB's support tables, not copied): `QuestieItemDropCorrections`
+  (Questie's hand corrections), cmangos data, and Wowhead data that Questie's own scripts collected.
+  Levelzone looks them up in the same order Questie does (corrections, then cmangos, then Wowhead),
+  following the reasoning in the comments of Questie's `Database/DropTables/dropDB.lua` (GPL-3.0).
+  We read that file to understand the order; the lookup in `Source.DropChance` is our own code.
 
 ## Game facts
 - **Warcraft Wiki** (warcraft.wiki.gg), pages "Mob experience", "Quest experience" and

@@ -206,6 +206,60 @@ function Source.QuestBaseXP(questId)
     return entry and entry[2] or nil
 end
 
+---------------------------------------------------------------------------
+-- Drop chances. QuestieDB ships three tables for quest items (read in place, not copied):
+--   corrections  Questie's hand fixes; a value, or a pointer to one of the other two tables
+--   cmangos      private-server data, good for items that only drop while on the quest
+--   wowhead      Wowhead's crowd-sourced rates (collected by Questie's scripts)
+-- We check them in that order, the same order Questie uses, for the reasons Questie gives in
+-- the comments of its Database/DropTables/dropDB.lua (Wowhead doesn't filter its numbers to
+-- players who were on the quest, so quest-only drops look too rare there). Our own code.
+---------------------------------------------------------------------------
+local POINTS_TO_WOWHEAD, POINTS_TO_CMANGOS = -1, -2
+local drops -- loaded on first use: { corrections, cmangos, wowhead }
+
+local function LoadDrops()
+    local lib = Source.lib
+    local data = lib.Support.Get("QuestieClassicItemDrops") or {}
+    local corrections = lib.Support.Get("QuestieItemDropCorrections") or {}
+    local keys = lib.Enum.dropCorrectionKeys or {}
+    POINTS_TO_WOWHEAD = keys.WOWHEAD or POINTS_TO_WOWHEAD
+    POINTS_TO_CMANGOS = keys.PSERVER or POINTS_TO_CMANGOS
+    drops = {
+        corrections = type(corrections.Era) == "table" and corrections.Era or {},
+        cmangos = LoadTable(data.cmangosData),
+        wowhead = LoadTable(data.wowheadData),
+    }
+end
+
+local function Lookup(tbl, itemId, npcId)
+    local byNpc = tbl[itemId]
+    return byNpc and byNpc[npcId]
+end
+
+---Chance (in percent) that `npcId` drops `itemId`, and where the number came from.
+---@param itemId number
+---@param npcId number
+---@return number? percent
+---@return string? source "questie" | "cmangos" | "wowhead"
+function Source.DropChance(itemId, npcId)
+    if not drops then LoadDrops() end
+    local corrected = Lookup(drops.corrections, itemId, npcId)
+    if corrected then
+        if corrected >= 0 then return corrected, "questie" end
+        local pointed = (corrected == POINTS_TO_WOWHEAD and Lookup(drops.wowhead, itemId, npcId))
+            or (corrected == POINTS_TO_CMANGOS and Lookup(drops.cmangos, itemId, npcId))
+        if pointed then
+            return pointed, corrected == POINTS_TO_WOWHEAD and "wowhead" or "cmangos"
+        end
+    end
+    local value = Lookup(drops.cmangos, itemId, npcId)
+    if value then return value, "cmangos" end
+    value = Lookup(drops.wowhead, itemId, npcId)
+    if value then return value, "wowhead" end
+    return nil
+end
+
 ---Average level of an NPC, or nil.
 ---@param npcId number
 ---@return number?

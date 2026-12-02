@@ -14,3 +14,4 @@ Index.lua
 Quests.lua
 Tracker.lua
 Zones.lua
+UI.lua
