@@ -1,4 +1,4 @@
--- LevelingJournal: UI
+-- LevelLog: UI
 -- The main window: a Blizzard-style frame with three tabs.
 --   Zones    - every zone that fits the chosen level. Click one to see its quests.
 --   Dungeons - dungeons for the chosen level. Right-click one to mark it done.
@@ -432,11 +432,13 @@ local STATUS_ORDER = { available = 1, active = 2, level = 3, locked = 4, skipped
 
 local QUEST_COLUMNS = {
     { title = "Lvl", width = 30, justify = "CENTER", sort = function(q) return q.level end },
-    { title = "Quest", width = 220, sort = function(q) return q.name end },
+    { title = "Quest", width = 210, sort = function(q) return q.name end },
     { title = "Difficulty", width = 96, sort = function(q) return q.difficulty end },
     { title = "Length", width = 76, sort = function(q) return q.kills end },
     { title = "XP", width = 46, justify = "RIGHT", descFirst = true, sort = function(q) return q.xp or 0 end },
-    { title = "Starts at", width = 150, sort = function(q) return ns.Map.StartPlace(q) end },
+    { title = "Starts at", width = 130, sort = function(q) return ns.Map.StartPlace(q) end },
+    { title = "Chain", width = 56, justify = "CENTER", descFirst = true,
+        sort = function(q) return q.chain and (q.chain.length - q.chain.position) or -1 end },
     { title = "Status", width = 84, sort = function(q) return STATUS_ORDER[q.status] or 9 end },
 }
 
@@ -475,6 +477,7 @@ local function FormatQuest(q)
             (q.kills > 0 and not q.rareDrops) and ("%s (%d)"):format(q.lengthLabel, q.kills) or q.lengthLabel),
         q.xp and ns.Short(q.xp) or "?",
         ns.Map.StartPlace(q),
+        q.chain and ("%d of %d"):format(q.chain.position, q.chain.length) or Color("808080", "-"),
         status,
     }
 end
@@ -548,9 +551,18 @@ local function QuestTooltip(owner, q)
     if q.elite then
         GameTooltip:AddLine("Has elite or boss targets: bring a group or be careful.", 1, 0.5, 0.25, true)
     end
+    if q.chain then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine("Quest chain", ("step %d of %d, ~%s XP left"):format(q.chain.position,
+            q.chain.length, ns.Short(q.chain.xpLeft)), 0.5, 0.83, 0.5, 1, 1, 1)
+        if q.chain.hidden > 0 then
+            GameTooltip:AddLine(("%d later step%s of this chain %s folded into this row."):format(q.chain.hidden,
+                q.chain.hidden == 1 and "" or "s", q.chain.hidden == 1 and "is" or "are"), 0.8, 0.8, 0.8, true)
+        end
+    end
     GameTooltip:AddLine(("Quest ID %d"):format(q.id), 0.5, 0.5, 0.5)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Click for details and the quest chain.", 0, 1, 0)
+    GameTooltip:AddLine(q.chain and "Click for details and the whole chain." or "Click for details and the quest chain.", 0, 1, 0)
     GameTooltip:Show()
 end
 
@@ -1189,8 +1201,9 @@ function UI.Refresh()
             return
         end
         ns.QuestXP.AskZone(state.zone, level)
-        local rows = ns.Zones.QuestList(state.zone, level, ns.db.settings.showDone)
-        frame.heading:SetText(("%s: %d quests"):format(ns.Source.ZoneName(state.zone), #rows))
+        local rows = ns.Chains.Fold(ns.Zones.QuestList(state.zone, level, ns.db.settings.showDone), level)
+        -- No heading here: the zone banner below already names the zone.
+        frame.heading:SetText("")
         FillProgress(frame.progress, state.zone,
             ns.Zones.Progress(state.zone, level, level == UnitLevel("player") and UnitXP("player") or 0),
             ZoneRows)
@@ -1232,7 +1245,7 @@ end
 -- Building the window (once, on first open)
 ---------------------------------------------------------------------------
 local function Build()
-    frame = CreateFrame("Frame", "LevelingJournalFrame", UIParent, "ButtonFrameTemplate")
+    frame = CreateFrame("Frame", "LevelLogFrame", UIParent, "ButtonFrameTemplate")
     frame:SetSize(WIDTH, HEIGHT)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("HIGH")
@@ -1243,10 +1256,10 @@ local function Build()
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame:SetTitle("Leveling Journal")
+    frame:SetTitle("LevelLog")
     frame:SetPortraitToAsset(JOURNAL_ICON)
     frame:Hide()
-    tinsert(UISpecialFrames, "LevelingJournalFrame") -- Escape closes it
+    tinsert(UISpecialFrames, "LevelLogFrame") -- Escape closes it
 
     -- Top bar: heading, level picker, filters.
     frame.heading = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1343,7 +1356,7 @@ local function Build()
     -- Tabs under the frame, like Blizzard's windows.
     local tabNames = { "Zones", "Dungeons", "Quests", "Quest log", "Details" }
     for i, name in ipairs(tabNames) do
-        local tab = CreateFrame("Button", "LevelingJournalFrameTab" .. i, frame, "PanelTabButtonTemplate")
+        local tab = CreateFrame("Button", "LevelLogFrameTab" .. i, frame, "PanelTabButtonTemplate")
         tab:SetID(i)
         tab:SetText(name)
         tab:SetScript("OnClick", function(self) SetTab(self:GetID()) end)
@@ -1390,15 +1403,15 @@ end
 -- Keep it current while open.
 ---------------------------------------------------------------------------
 -- While indexing, only the status line changes; the lists stay as they are.
-ns.On("LZ_INDEX_PROGRESS", function(progress)
+ns.On("LL_INDEX_PROGRESS", function(progress)
     if frame and frame:IsShown() then
         frame.status:SetText(("Reading QuestieDB... %d%%"):format(progress * 100))
     end
 end)
-ns.On("LZ_INDEX_READY", UI.Invalidate)
+ns.On("LL_INDEX_READY", UI.Invalidate)
 
 -- Once the quests are worked out, build the (hidden) window too, so the first open is instant.
-ns.On("LZ_QUESTS_WARM", function()
+ns.On("LL_QUESTS_WARM", function()
     if not frame and ns.Source.lib then Build() end
 end)
 
@@ -1415,11 +1428,11 @@ end
 ns.On("QUEST_LOG_UPDATE", function()
     if frame and frame:IsShown() and state.tab == TAB_LOG then RefreshSoon() end
 end)
-ns.On("LZ_REWARDS_LOADED", function(questId)
+ns.On("LL_REWARDS_LOADED", function(questId)
     if frame and frame:IsShown() and state.tab == TAB_DETAILS and state.quest == questId then RefreshSoon() end
 end)
 for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
-    "ZONE_CHANGED_NEW_AREA", "LZ_QUEST_XP_LEARNED" }) do
+    "ZONE_CHANGED_NEW_AREA", "LL_QUEST_XP_LEARNED" }) do
     ns.On(event, function()
         if frame and frame:IsShown() then InvalidateSoon() else zoneCache = {} end
     end)
@@ -1435,14 +1448,14 @@ ns.AddCommand("quests", "open the window on the quests of this zone", UI.ShowQue
 
 ---------------------------------------------------------------------------
 -- Keybinds (Bindings.xml). Key bindings run in the global environment, so they need a
--- global to call; this small table is Leveling Journal's only global besides its saved data.
+-- global to call; this small table is LevelLog's only global besides its saved data.
 ---------------------------------------------------------------------------
 -- The binding ids keep the addon's old name (Levelzone) on purpose: keys are saved by id, so
 -- renaming them would drop keys people already bound.
-BINDING_NAME_LEVELZONE_TOGGLE = "Open / close Leveling Journal"
+BINDING_NAME_LEVELZONE_TOGGLE = "Open / close LevelLog"
 BINDING_NAME_LEVELZONE_QUESTS = "Quests in this zone"
 
-LevelingJournal = {
+LevelLog = {
     Toggle = function() UI.Toggle() end,
     ShowQuests = function() UI.ShowQuestsHere() end,
 }

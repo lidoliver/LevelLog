@@ -5,7 +5,7 @@
 
 ## Data used at runtime (not copied)
 - **QuestieDB** by the Questie team (code: Logonz; data: Muehe, TheCrux (BreakBB), Drejjmit, Dyaxler,
-  Cheeq, TechnoHunter, Yttrium and many others). Leveling Journal requires the player to install QuestieDB
+  Cheeq, TechnoHunter, Yttrium and many others). LevelLog requires the player to install QuestieDB
   and calls its public API (`LibQuestieDB`, `src/api.lua`) while the game runs: quests, NPCs, items,
   zone tables, quest XP. None of its code or data is copied into this addon.
   Its LICENSE.md: GPL-3.0 for new contributions; older data partly "all rights reserved", which is
@@ -13,7 +13,7 @@
   https://github.com/Questie/Questie
 - **Drop chances** (read from QuestieDB's support tables, not copied): `QuestieItemDropCorrections`
   (Questie's hand corrections), cmangos data, and Wowhead data that Questie's own scripts collected.
-  Leveling Journal looks them up in the same order Questie does (corrections, then cmangos, then Wowhead),
+  LevelLog looks them up in the same order Questie does (corrections, then cmangos, then Wowhead),
   following the reasoning in the comments of Questie's `Database/DropTables/dropDB.lua` (GPL-3.0).
   We read that file to understand the order; the lookup in `Source.DropChance` is our own code.
 
@@ -48,7 +48,7 @@
   `Data/MapData.lua`: every map area overlay (fully explored maps) and each dungeon's loading
   screen. Approved by Oliver as a source (2026-12-02). A few loading screen files were
   downloaded from wago.tools once to measure where the picture sits in them (the crop in
-  `Art.LoadingScreenCrop`); no image files are included in Leveling Journal. Leatrix Maps' reveal data was *not*
+  `Art.LoadingScreenCrop`); no image files are included in LevelLog. Leatrix Maps' reveal data was *not*
   used: it has no license.
 
 ## Inspiration

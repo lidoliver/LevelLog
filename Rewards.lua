@@ -1,4 +1,4 @@
--- LevelingJournal: Rewards
+-- LevelLog: Rewards
 -- What a quest gives besides XP: money, items, a choice of items, reputation.
 -- Money and items come from the game (Forever's real rewards). The game only knows them once
 -- it has the quest's data: for quests outside your log we ask the server first
@@ -47,7 +47,7 @@ local function Reputation(questId)
 end
 
 ---A quest's rewards. `loaded` is false while we're still waiting for the game; then
----LZ_REWARDS_LOADED fires with the quest id.
+---LL_REWARDS_LOADED fires with the quest id.
 ---@param questId number
 ---@return table rewards { money, items, choices, reputation, loaded }
 function Rewards.Get(questId)
@@ -78,7 +78,7 @@ ns.On("QUEST_DATA_LOAD_RESULT", function(questId, success)
     rewards.loaded = true
     rewards.failed = not success
     cache[questId] = rewards
-    ns.Fire("LZ_REWARDS_LOADED", questId)
+    ns.Fire("LL_REWARDS_LOADED", questId)
 end)
 
 -- Rewards can differ once you've levelled (some scale); start fresh on level up.

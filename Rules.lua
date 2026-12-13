@@ -1,4 +1,4 @@
--- LevelingJournal: Rules
+-- LevelLog: Rules
 -- Game rules for experience and difficulty, written as plain functions so they can be
 -- tested outside the game.
 --
@@ -20,7 +20,7 @@ local floor, max, min = math.floor, math.max, math.min
 
 ---------------------------------------------------------------------------
 -- XP needed to go from level N to N+1, classic values. Only a fallback:
--- LevelingJournalDB.xpToLevel holds what this client actually told us.
+-- LevelLogDB.xpToLevel holds what this client actually told us.
 ---------------------------------------------------------------------------
 local CLASSIC_XP_TO_LEVEL = {
     400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600,                        -- 1-10

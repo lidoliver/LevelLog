@@ -1,4 +1,4 @@
--- LevelingJournal: Index
+-- LevelLog: Index
 -- One pass over QuestieDB after login builds the lookups QuestieDB doesn't have:
 --   * which quests belong to each zone (subzones folded into their zone)
 --   * how many enemies of each level live in each zone (weighted by spawn points)
@@ -134,7 +134,7 @@ function Index.Start(sync)
     if sync then
         Build(function() end)
         Index.ready, Index.progress = true, 1
-        ns.Fire("LZ_INDEX_READY")
+        ns.Fire("LL_INDEX_READY")
         return
     end
 
@@ -158,11 +158,11 @@ function Index.Start(sync)
             ns.Print("|cffff6060index failed:|r " .. tostring(err))
             return
         end
-        ns.Fire("LZ_INDEX_PROGRESS", Index.progress)
+        ns.Fire("LL_INDEX_PROGRESS", Index.progress)
         if coroutine.status(routine) == "dead" then
             self:SetScript("OnUpdate", nil)
             Index.ready, Index.progress = true, 1
-            ns.Fire("LZ_INDEX_READY")
+            ns.Fire("LL_INDEX_READY")
         end
     end)
 end

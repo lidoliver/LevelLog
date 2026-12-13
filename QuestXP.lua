@@ -1,9 +1,9 @@
--- LevelingJournal: QuestXP
+-- LevelLog: QuestXP
 -- What quests really give on Forever. QuestieDB's XP numbers are classic's, but Forever pays
 -- more for some quests (dungeon quests get a bonus Blizzard has already tuned more than once).
 -- So we read the real reward from the game: quests in your log, the quest giver's window, the
 -- hand-in window, and quests we ask the game about in the background (dungeon quests near
--- your level, the zone and quest you open in Leveling Journal). A quest we've read uses its real value; any
+-- your level, the zone and quest you open in LevelLog). A quest we've read uses its real value; any
 -- other quest is scaled by how far off the data was for the quests we've seen of the same
 -- kind: done inside a dungeon (Quests.Static's inDungeon) or not.
 -- Original code.
@@ -82,7 +82,7 @@ local function FireSoon()
     firePending = true
     C_Timer.After(3, function()
         firePending = false
-        ns.Fire("LZ_QUEST_XP_LEARNED")
+        ns.Fire("LL_QUEST_XP_LEARNED")
     end)
 end
 
@@ -202,7 +202,7 @@ local function AskDungeons()
         if ns.Source.IsDungeon(areaId) then QuestXP.AskZone(areaId, level) end
     end
 end
-ns.On("LZ_QUESTS_WARM", AskDungeons) -- after the warm-up, so it doesn't add to it
+ns.On("LL_QUESTS_WARM", AskDungeons) -- after the warm-up, so it doesn't add to it
 ns.On("PLAYER_LEVEL_UP", function() C_Timer.After(1, AskDungeons) end)
 
 ns.AddCommand("xp", "how quest XP on Forever compares to the quest data", function()

@@ -1,4 +1,4 @@
--- LevelingJournal: Tracker
+-- LevelLog: Tracker
 -- Learns from how you actually play, so estimates get better over time:
 --   * time spent and XP earned in each zone (quest XP and kill XP kept apart)
 --     Everything comes from the XP bar (UnitXP), not from chat text: each gain that isn't a
@@ -103,11 +103,18 @@ local function LearnLevel()
     lastXP, lastMax, lastLevel = UnitXP("player"), need, level
 end
 
+-- During chat lockdown (boss fights, M+, battlegrounds) UnitIsAFK returns a secret boolean, and
+-- testing one with `if`/`or` is a Lua error. A flag we can't read counts as false.
+local function Known(flag)
+    if issecretvalue and issecretvalue(flag) then return false end
+    return flag
+end
+
 ---Is the player actually out levelling (not AFK, flying or dead)? Rest areas count in
 ---levelling zones (quest hubs like Sentinel Hill have an inn), not in cities.
 ---@param zone number?
 local function IsActive(zone)
-    if UnitIsAFK("player") or UnitOnTaxi("player") or UnitIsDeadOrGhost("player")
+    if Known(UnitIsAFK("player")) or Known(UnitOnTaxi("player")) or Known(UnitIsDeadOrGhost("player"))
         or UnitLevel("player") >= GetMaxPlayerLevel() then
         return false
     end

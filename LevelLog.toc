@@ -1,12 +1,12 @@
 ## Interface: 16001
-## Title: Leveling Journal
+## Title: LevelLog
 ## Notes: Your levelling journal: zones and dungeons for your level, your quests with chains, where to go and rewards, XP and time estimates. Reads quest data from QuestieDB.
 ## IconTexture: Interface\Icons\INV_Misc_Book_07
 ## Author: lidoliver
 ## Version: 0.4.0
 ## Dependencies: QuestieDB
-## SavedVariables: LevelingJournalDB
-## SavedVariablesPerCharacter: LevelingJournalCharDB
+## SavedVariables: LevelLogDB
+## SavedVariablesPerCharacter: LevelLogCharDB
 
 Core.lua
 Source.lua

@@ -1,4 +1,4 @@
-# Leveling Journal roadmap
+# LevelLog roadmap
 
 ## Phase 1: data and chat commands (done)
 - [x] Read QuestieDB through its public API (contract check, zone tables, quest XP)
@@ -7,7 +7,7 @@
 - [x] Zone ranking: game/quest/mob level range, quests left, quest + kill XP, time, levels, fit
 - [x] Filter by race/class; mark other-faction zones; dungeons listed separately
 - [x] Tracker: XP and active time per zone, kill vs quest XP, minutes per quest
-- [x] `/lj zones [level]`, `/lj here`, `/lj stats`, `/lj resetstats`
+- [x] `/ll zones [level]`, `/ll here`, `/ll stats`, `/ll resetstats`
 - [x] Tested in game (Oliver, 2026-12-02)
 
 ## Phase 2: the window (built, testing)
@@ -50,9 +50,15 @@
       to the tab you came from.
 - [ ] **Tested in game** (Oliver): Quest log tab and rewards
 - [x] No stutter on first open: quests are worked out in the background after login (4 ms per
-      frame, Quests.WarmUp → LZ_QUESTS_WARM), then the hidden window is built; dungeon XP
+      frame, Quests.WarmUp → LL_QUESTS_WARM), then the hidden window is built; dungeon XP
       lookups wait for the warm-up. Offline: one 200 ms freeze → ~53 frames of at most ~9 ms.
 - [ ] **Tested in game** (Oliver): first open is smooth
+- [x] Chains folded on the Quests tab (Oliver, 2026-12-03): one row per chain, the first or current
+      step; later locked steps hide behind it (`Chains.Fold`), "Chain" column shows "step of length",
+      click = Details with the whole chain. Locked steps whose
+      chain started in another zone stay listed; quests you can take in parallel all stay.
+      Offline: Westfall at 12 goes from 47 rows to 21.
+- [ ] **Tested in game** (Oliver): folded chains on the Quests tab
 
 ## Phase 4: looks (incremental, inspired by Dungeon Journal; Blizzard art only)
 - [x] Step 1: zone banner on the Quests tab (zone map art + name, range, progress), mini map on
@@ -72,7 +78,7 @@
 ## Fixes
 - [x] Quest XP read from the game (QuestXP.lua): QuestieDB's XP is classic's, Forever pays dungeon
       quests a bonus. Real rewards from the quest log, quest giver and hand-in windows; unseen
-      quests scaled by the median ratio for their kind (done in a dungeon or not). `/lj xp`.
+      quests scaled by the median ratio for their kind (done in a dungeon or not). `/ll xp`.
       Also asks the game in the background (RequestLoadQuestByID + GetQuestLogRewardXP, 12/s):
       dungeon quests near your level after login and on level-up, the zone and quest you open.
 - [ ] **Tested in game** (Oliver): quest XP
@@ -96,3 +102,13 @@
       `INV_Misc_Book_07`). Keybind ids stay `LEVELZONE_*` so bound keys survive.
       `tools/rename-saved-data.sh` moves the saved data and the AddOns link (WoW closed).
 - [x] Project folder `~/Projects/LevelingJournal` and GitHub repo `lidoliver/LevelingJournal` renamed (Oliver)
+
+## Rename and dungeon fix (2026-12-13)
+- [x] Leveling Journal -> **LevelLog** (folder/TOC `LevelLog`, saved data `LevelLogDB`/`LevelLogCharDB`,
+      `/ll` with `/lj` and `/lz` kept, internal messages `LL_*`). Keybind ids still `LEVELZONE_*`.
+      `tools/rename-saved-data.sh` copies the saved data and moves the AddOns link (WoW closed).
+- [x] Project folder `~/Projects/LevelLog` and GitHub repo `lidoliver/LevelLog` renamed (Claude, at Oliver's request)
+- [x] Fix: `Tracker.lua:110` error in dungeons ("boolean test on a secret boolean value"). During
+      chat lockdown (boss fights, M+, battlegrounds) `UnitIsAFK` returns a secret value; the active-time
+      ticker now treats a flag it can't read as false.
+- [ ] **Tested in game** (Oliver): no LevelLog errors in BugSack after a dungeon run

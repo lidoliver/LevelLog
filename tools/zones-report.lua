@@ -1,6 +1,6 @@
 -- Offline report: ranks zones at several levels using the real installed QuestieDB.
 -- Run: QDB=<QuestieDB folder> luajit tools/zones-report.lua   (FACTION=Horde for Horde)
--- Loads Leveling Journal's logic files offline on top of the QuestieDB harness, with WoW API stubs.
+-- Loads LevelLog's logic files offline on top of the QuestieDB harness, with WoW API stubs.
 local here = arg[0]:match("^(.*)/") or "."
 package.path = here .. "/?.lua;" .. package.path
 dofile(here .. "/qdb.lua")
@@ -21,7 +21,7 @@ SlashCmdList = {}
 local ns = {}
 local dir = here .. "/../"
 for _, f in ipairs({"Core.lua","Source.lua","Rules.lua","Index.lua","Quests.lua","QuestXP.lua","Tracker.lua","Zones.lua","Map.lua"}) do
-  assert(loadfile(dir .. f))("LevelingJournal", ns)
+  assert(loadfile(dir .. f))("LevelLog", ns)
 end
 ns.db = { xpToLevel = {}, settings = {}, questXP = {} }
 ns.char = { zones = {}, killGaps = {}, dungeonsDone = {} }

@@ -1,4 +1,4 @@
--- LevelingJournal: Zones
+-- LevelLog: Zones
 -- Ranks zones for a level: zone level range, enemy levels, quests you can still do,
 -- the XP they're worth, how long that takes at your pace, and how good a fit it is.
 -- Original code.
@@ -441,7 +441,7 @@ function Zones.FormatRow(r)
         r.levels, rate, Zones.FitLabel(r))
 end
 
-ns.AddCommand("zones", "best zones for your level (or: /lj zones 25)", function(args)
+ns.AddCommand("zones", "best zones for your level (or: /ll zones 25)", function(args)
     if not ns.Index.ready then
         ns.Print(("Still indexing QuestieDB (%d%%), try again in a moment."):format(ns.Index.progress * 100))
         return

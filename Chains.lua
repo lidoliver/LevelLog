@@ -1,4 +1,4 @@
--- LevelingJournal: Chains
+-- LevelLog: Chains
 -- The quest chain around one quest: what comes before it, what comes after, in order,
 -- with your progress through it.
 -- Original code.
@@ -76,4 +76,89 @@ function Chains.Build(questId, level)
         end
     end
     return { steps = steps, position = position, length = #steps, done = done, xpLeft = xpLeft }
+end
+
+---------------------------------------------------------------------------
+-- Folding a quest list: one row per chain.
+-- A locked quest whose chain starts (or stands) at a quest that's already in the list is hidden:
+-- that earlier row stands for the chain, and clicking it shows the whole chain on the Details tab.
+-- Locked quests whose earlier steps aren't in this list (the chain started in another zone) stay,
+-- so nothing you could plan for disappears. Parallel quests you can already take all stay.
+---------------------------------------------------------------------------
+
+-- How far back to look through earlier steps (in other zones too) for one that's listed.
+local FOLD_DEPTH = 12
+
+---The listed quest an unfinished earlier step of `questId` leads back to, or nil.
+local function ListedAncestor(questId, listed, seen, depth)
+    if depth > FOLD_DEPTH then return nil end
+    local Source = ns.Source
+    local required, anyOf = ns.Index.Predecessors(questId)
+    for _, group in ipairs({ required, anyOf }) do
+        for _, id in ipairs(group) do
+            if not seen[id] and not Source.IsDone(id) and Source.IsForPlayer(id) then
+                seen[id] = true
+                if listed[id] then return id end
+                local found = ListedAncestor(id, listed, seen, depth + 1)
+                if found then return found end
+            end
+        end
+    end
+    return nil
+end
+
+---Fold chains in a list of quest rows (from Zones.QuestList): later locked steps are hidden
+---behind the row that stands for their chain, and that row gets `.chain` = { position, length,
+---xpLeft, hidden } for the list. Returns the rows kept and how many were folded away.
+---@param rows table[]
+---@param level integer
+---@return table[] kept
+---@return integer folded
+function Chains.Fold(rows, level)
+    local listed = {}
+    for _, q in ipairs(rows) do listed[q.id] = q end
+
+    -- Which rows hide behind an earlier listed step.
+    local parentOf = {}
+    for _, q in ipairs(rows) do
+        if q.status == "locked" then
+            parentOf[q.id] = ListedAncestor(q.id, listed, { [q.id] = true }, 1)
+        end
+    end
+    -- Follow hidden parents up to the row that is shown (step 3 -> step 2 -> step 1).
+    local function Head(id)
+        local seen = {}
+        while parentOf[id] and not seen[id] do
+            seen[id] = true
+            id = parentOf[id]
+        end
+        return id
+    end
+
+    local kept, hiddenBehind, folded = {}, {}, 0
+    for _, q in ipairs(rows) do
+        if parentOf[q.id] then
+            local head = Head(q.id)
+            hiddenBehind[head] = (hiddenBehind[head] or 0) + 1
+            folded = folded + 1
+        else
+            kept[#kept + 1] = q
+        end
+    end
+
+    -- Chain position for every kept quest that is part of a chain at all.
+    local Index = ns.Index
+    for _, q in ipairs(kept) do
+        local required, anyOf = Index.Predecessors(q.id)
+        if #Index.Followers(q.id) > 0 or #required > 0 or #anyOf > 0 then
+            local chain = Chains.Build(q.id, level)
+            if chain.length > 1 then
+                q.chain = {
+                    position = chain.position, length = chain.length,
+                    xpLeft = chain.xpLeft, hidden = hiddenBehind[q.id] or 0,
+                }
+            end
+        end
+    end
+    return kept, folded
 end

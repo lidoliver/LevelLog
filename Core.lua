@@ -1,5 +1,5 @@
--- LevelingJournal: Core
--- Namespace, event dispatch, saved data and the /lj slash command.
+-- LevelLog: Core
+-- Namespace, event dispatch, saved data and the /ll slash command.
 -- Original code. Anything borrowed is credited in CREDITS.md and at the spot it's used.
 
 local ADDON_NAME, ns = ...
@@ -13,13 +13,13 @@ local CHAR_SCHEMA = 1
 
 ---Print to chat with the addon's coloured prefix.
 function ns.Print(...)
-    print("|cff7fd47fLeveling Journal|r", ...)
+    print("|cff7fd47fLevelLog|r", ...)
 end
 
 ---------------------------------------------------------------------------
 -- Events: one hidden frame receives every event and fans it out to the
 -- functions registered with ns.On, so each file can listen independently.
--- ns.Fire sends our own internal messages (names start with "LZ_") the same way.
+-- ns.Fire sends our own internal messages (names start with "LL_") the same way.
 ---------------------------------------------------------------------------
 local eventFrame = CreateFrame("Frame")
 local handlers = {}
@@ -32,7 +32,7 @@ function ns.On(event, fn)
     if not list then
         list = {}
         handlers[event] = list
-        if not event:find("^LZ_") then
+        if not event:find("^LL_") then
             eventFrame:RegisterEvent(event)
         end
     end
@@ -60,7 +60,7 @@ end)
 -- ADDON_LOADED fires for us, and writes them back on logout or /reload.
 ---------------------------------------------------------------------------
 --
--- LevelingJournalDB (account-wide) = {
+-- LevelLogDB (account-wide) = {
 --   schema     = 1,
 --   xpToLevel  = { [level] = xp needed to reach level+1, learned from UnitXPMax },
 --   places     = { [npcId] = subzone name where you met that quest giver, e.g. "Goldshire" },
@@ -69,7 +69,7 @@ end)
 --                  sort = { [listKey] = { index = column, ascending = bool } } },
 -- }
 --
--- LevelingJournalCharDB (this character) = {
+-- LevelLogCharDB (this character) = {
 --   schema        = 1,
 --   zones         = { [areaId] = { seconds, xp, questXP, kills, killXP, quests } },
 --   killGaps      = { seconds between kills (<= 2 min), newest last, at most 100 },
@@ -79,8 +79,8 @@ end)
 ns.On("ADDON_LOADED", function(name)
     if name ~= ADDON_NAME then return end
 
-    LevelingJournalDB = LevelingJournalDB or {}
-    local db = LevelingJournalDB
+    LevelLogDB = LevelLogDB or {}
+    local db = LevelLogDB
     db.schema = db.schema or DB_SCHEMA
     db.xpToLevel = db.xpToLevel or {}
     db.places = db.places or {}
@@ -95,8 +95,8 @@ ns.On("ADDON_LOADED", function(name)
     db.settings.sort = db.settings.sort or {}
     ns.db = db
 
-    LevelingJournalCharDB = LevelingJournalCharDB or {}
-    local char = LevelingJournalCharDB
+    LevelLogCharDB = LevelLogCharDB or {}
+    local char = LevelLogCharDB
     char.schema = char.schema or CHAR_SCHEMA
     char.zones = char.zones or {}
     char.killGaps = char.killGaps or {}
@@ -119,8 +119,8 @@ end)
 ---------------------------------------------------------------------------
 local commands, commandOrder = {}, {}
 
----@param name string    subcommand typed after /lj
----@param help string    one line shown in /lj help
+---@param name string    subcommand typed after /ll
+---@param help string    one line shown in /ll help
 ---@param fn fun(args: string)
 function ns.AddCommand(name, help, fn)
     commands[name] = { help = help, fn = fn }
@@ -129,16 +129,17 @@ end
 
 local function ShowHelp()
     ns.Print(("v%s commands:"):format(ns.version))
-    print("  /lj  open or close the window")
+    print("  /ll  open or close the window")
     for _, name in ipairs(commandOrder) do
-        print(("  /lj %s  %s"):format(name, commands[name].help))
+        print(("  /ll %s  %s"):format(name, commands[name].help))
     end
 end
 
-SLASH_LEVELINGJOURNAL1 = "/lj"
-SLASH_LEVELINGJOURNAL2 = "/levelingjournal"
-SLASH_LEVELINGJOURNAL3 = "/lz" -- the old name, still works
-SlashCmdList.LEVELINGJOURNAL = function(msg)
+SLASH_LEVELLOG1 = "/ll"
+SLASH_LEVELLOG2 = "/levellog"
+SLASH_LEVELLOG3 = "/lj" -- the old names (Leveling Journal, Levelzone) still work
+SLASH_LEVELLOG4 = "/lz"
+SlashCmdList.LEVELLOG = function(msg)
     local cmd, rest = strtrim(msg or ""):match("^(%S*)%s*(.*)$")
     cmd = cmd:lower()
     if cmd == "" then

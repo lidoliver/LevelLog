@@ -1,4 +1,4 @@
--- LevelingJournal: Map
+-- LevelLog: Map
 -- Where quests start and end: map positions, place names ("Sentinel Hill" instead of an NPC
 -- name), and map pins.
 --   Pins use the game's own map pin (C_Map.SetUserWaypoint), the same one you get from
@@ -190,7 +190,7 @@ function Map.StartPlace(info)
 end
 
 -- Learn place names: when a quest giver talks to you, remember the subzone you're standing in
--- for that NPC. Account-wide, kept in LevelingJournalDB.places.
+-- for that NPC. Account-wide, kept in LevelLogDB.places.
 local function LearnPlace()
     local guid = UnitGUID("npc")
     if not guid or (issecretvalue and issecretvalue(guid)) then return end
