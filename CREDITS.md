@@ -47,6 +47,13 @@
   `questlog-icon-checkmark-yellow`, the Group Finder pictures `groupfinder-button-questing`,
   `-dungeons`, `-custom-pve`, `-scenarios` and `-delves` (tabs), and the `ObjectiveFont` style.
   Blizzard's `QuestMapFrame.xml` was read for which art and fonts its quest log uses.
+  The on-screen quest tracker (`QuestTracker.lua`) and tracked World Map pins (`WorldMapPins.lua`,
+  `WorldMapPins.xml`) call Blizzard's own `ui-questtracker-primary-objective-header`,
+  `UI-QuestTracker-Secondary-Objective-Header`, `ui-questtrackerbutton-*` and `minimal-scrollbar-*` atlases,
+  `ObjectiveTrackerHeaderFont` / `ObjectiveTrackerFont13` / `ObjectiveTrackerLineFont`,
+  `Cursor\Attack`, `Cursor\LootAll` and `WorldMap\GEAR_64GREY`, `QuestObjectiveItemButtonTemplate`, and
+  `MapCanvasDataProviderMixin` / `MapCanvasPinMixin` (Blizzard's `Blizzard_ObjectiveTracker` and
+  `Blizzard_SharedMapDataProviders` were read for reference only).
 - **OneMoreQuest** by Vidlec (https://github.com/Vidlec/OneMoreQuest, GPL-3.0): inspiration for the
   window's look only: dark wood lists, zone bars on the quest page's wood strip, gold frames, a
   parchment quest page and picture tabs from the Group Finder. Its files were read to see which game

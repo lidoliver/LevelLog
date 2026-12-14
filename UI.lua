@@ -1453,9 +1453,15 @@ local function CreateQuestLog(parent, handlers)
             end
         end)
         button:SetScript("OnEnter", function(self)
-            if self.element.kind == "quest" then handlers.onEnter(self, self.element.q) end
+            if self.element.kind == "quest" then
+                handlers.onEnter(self, self.element.q)
+                if ns.WorldMapPins then ns.WorldMapPins.SetHoveredQuest(self.element.q.id) end
+            end
         end)
-        button:SetScript("OnLeave", HideTooltip)
+        button:SetScript("OnLeave", function()
+            HideTooltip()
+            if ns.WorldMapPins then ns.WorldMapPins.SetHoveredQuest(nil) end
+        end)
     end
 
     local function InitButton(button, e)
@@ -1475,13 +1481,17 @@ local function CreateQuestLog(parent, handlers)
             return
         end
         local q, parts = e.q, button.questParts
+        local tracked = C_QuestLog.GetQuestWatchType and C_QuestLog.GetQuestWatchType(q.id) ~= nil
         local fill = q.complete and Theme.ROW_READY or ((e.idx or 1) % 2 == 0 and Theme.ROW_ODD or Theme.ROW_EVEN)
         parts.bg:SetColorTexture(fill[1], fill[2], fill[3], fill[4] or 1)
         if q.complete then
             parts.accent:SetColorTexture(0.28, 0.88, 0.45, 0.95)
-            parts.readyBadge:Set("READY", 0.35, 0.92, 0.48)
+            parts.readyBadge:Set(tracked and "READY · TRACKED" or "READY", 0.35, 0.92, 0.48)
+        elseif tracked then
+            parts.accent:SetColorTexture(Theme.GOLD[1], Theme.GOLD[2], Theme.GOLD[3], 0.9)
+            parts.readyBadge:Set("TRACKED", 0.42, 0.80, 1.0)
         else
-            parts.accent:SetColorTexture(Theme.GOLD[1], Theme.GOLD[2], Theme.GOLD[3], 0.85)
+            parts.accent:SetColorTexture(Theme.GOLD[1], Theme.GOLD[2], Theme.GOLD[3], 0.35)
             parts.readyBadge:Set(nil)
         end
         parts.topRule:SetShown((e.idx or 1) > 1)
@@ -2214,7 +2224,17 @@ local function Build()
     })
     frame.logList = CreateQuestLog(frame.Inset, {
         onEnter = function(owner, q) if not q.unknown then QuestTooltip(owner, q) end end,
-        onClick = function(q)
+        onClick = function(q, mouseButton)
+            if mouseButton == "RightButton" or IsShiftKeyDown() then
+                local tracked = C_QuestLog.GetQuestWatchType and C_QuestLog.GetQuestWatchType(q.id) ~= nil
+                if tracked then
+                    C_QuestLog.RemoveQuestWatch(q.id)
+                else
+                    C_QuestLog.AddQuestWatch(q.id)
+                end
+                PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+                return
+            end
             if q.unknown then
                 ns.Print(("%s isn't in QuestieDB's data, so there are no details for it."):format(q.name))
             else
@@ -2300,6 +2320,9 @@ local function RefreshSoon()
     end)
 end
 ns.On("QUEST_LOG_UPDATE", function()
+    if frame and frame:IsShown() and state.tab == TAB_LOG then RefreshSoon() end
+end)
+ns.On("QUEST_WATCH_LIST_CHANGED", function()
     if frame and frame:IsShown() and state.tab == TAB_LOG then RefreshSoon() end
 end)
 ns.On("LL_REWARDS_LOADED", function(questId)

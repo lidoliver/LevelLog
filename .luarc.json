@@ -36,7 +36,18 @@
     "C_TaxiMap",
     "GetSubZoneText",
     "strsplit",
-        "ITEM_QUALITY_COLORS"
+    "ITEM_QUALITY_COLORS",
+    "ObjectiveTrackerFrame",
+    "QUEST_DASH",
+    "QuestMapFrame_OpenToQuestDetails",
+    "QuestMapQuestOptions_AbandonQuest",
+    "QuestUtil",
+    "ChatFrameUtil",
+    "WorldMapFrame",
+    "MapCanvasDataProviderMixin",
+    "MapCanvasPinMixin",
+    "LevelLogMapPinMixin",
+    "STANDARD_TEXT_FONT"
   ],
   "workspace.ignoreDir": [
     "tools"

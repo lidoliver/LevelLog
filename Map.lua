@@ -257,14 +257,28 @@ function Map.ObjectivePlace(points, uiMapID)
     return ("%.0f, %.0f"):format(x, y), x, y
 end
 
+---Collect raw { [areaId] = { {x, y} } } points on `uiMapID`, appended to `points`.
+local function AddRawSpawns(points, spawns, uiMapID)
+    if type(spawns) ~= "table" then return end
+    for areaId, list in pairs(spawns) do
+        if UiMapFor(areaId) == uiMapID and type(list) == "table" then
+            for _, point in ipairs(list) do
+                if #points >= MAX_POINTS_PER_OBJECTIVE then return end
+                local x, y = point[1], point[2]
+                if x and y and x >= 0 and y >= 0 then points[#points + 1] = { x, y } end
+            end
+        end
+    end
+end
+
 ---Where a quest's objectives are on one map: mobs to kill, mobs or objects that drop the items,
----objects to use. One entry per objective, in objective order.
+---objects to use, trigger locations and extra/source-item interactables.
 ---@param info table from Quests.Static
 ---@param uiMapID number
 ---@return table[] { { name, kind = "kill"|"item"|"object", points = { {x, y} }, elsewhere = bool } }
 function Map.ObjectivePoints(info, uiMapID)
     local Source = ns.Source
-    local Item, Object = Source.Item, Source.lib.Object
+    local Quest, Item, Object = Source.Quest, Source.Item, Source.lib.Object
     local result = {}
     local function Add(name, kind, npcs, objects)
         local points = {}
@@ -282,17 +296,75 @@ function Map.ObjectivePoints(info, uiMapID)
             Add(o.name, "item", o.npcs or Item.npcDrops(o.item), Item.objectDrops(o.item))
         end
     end
-    -- Objectives the kill estimate leaves out: items that only come from objects, and objects
-    -- you use or click.
-    local objectives = Source.Quest.objectives(info.id) or {}
+    -- Objectives the kill estimate leaves out: items that only come from world objects, and
+    -- direct object interactables.
+    local objectives = Quest.objectives(info.id) or {}
+    local hasUnlocatedItem = false
     for _, objective in ipairs(objectives[3] or {}) do
         local itemId = objective[1]
-        if not listedItems[itemId] and Item.objectDrops(itemId) then
-            Add(Item.name(itemId), "item", nil, Item.objectDrops(itemId))
+        if not listedItems[itemId] then
+            local objDrops = Item.objectDrops(itemId)
+            if objDrops and #objDrops > 0 then
+                listedItems[itemId] = true
+                Add(Item.name(itemId), "object", nil, objDrops)
+            else
+                hasUnlocatedItem = true
+            end
         end
     end
     for _, objective in ipairs(objectives[2] or {}) do
         Add(objective[2] or Object.name(objective[1]), "object", nil, { objective[1] })
+    end
+    -- Required source items (e.g. "Wood Bundle" world objects that produce the quest's objective item).
+    if hasUnlocatedItem and Quest.requiredSourceItems then
+        for _, itemId in ipairs(Quest.requiredSourceItems(info.id) or {}) do
+            if not listedItems[itemId] then
+                local objDrops = Item.objectDrops(itemId)
+                local npcDrops = Item.npcDrops(itemId)
+                if objDrops and #objDrops > 0 then
+                    listedItems[itemId] = true
+                    Add(Item.name(itemId), "object", nil, objDrops)
+                elseif npcDrops and #npcDrops > 0 then
+                    listedItems[itemId] = true
+                    Add(Item.name(itemId), "item", npcDrops, nil)
+                end
+            end
+        end
+    end
+    -- Trigger endpoints (e.g. "Place the grim message", explore/use spots).
+    local trig = Quest.triggerEnd and Quest.triggerEnd(info.id)
+    if type(trig) == "table" and type(trig[2]) == "table" then
+        local points = {}
+        AddRawSpawns(points, trig[2], uiMapID)
+        local hasAny = next(trig[2]) ~= nil
+        if #points > 0 or hasAny then
+            result[#result + 1] = { name = trig[1] or info.name, kind = "object", points = points,
+                elsewhere = #points == 0 and hasAny }
+        end
+    end
+    -- Extra objectives (QuestieDB interactables, special items/altars/spots).
+    local extras = Quest.extraObjectives and Quest.extraObjectives(info.id)
+    if type(extras) == "table" then
+        for _, ex in ipairs(extras) do
+            if type(ex) == "table" then
+                local points, npcs, objects = {}, {}, {}
+                if type(ex[1]) == "table" then AddRawSpawns(points, ex[1], uiMapID) end
+                if type(ex[5]) == "table" then
+                    for _, ref in ipairs(ex[5]) do
+                        if ref[1] == "object" then objects[#objects + 1] = ref[2]
+                        elseif ref[1] == "monster" then npcs[#npcs + 1] = ref[2] end
+                    end
+                end
+                AddSpawns(points, npcs, Source.Npc.spawns, uiMapID)
+                AddSpawns(points, objects, Object.spawns, uiMapID)
+                local kind = (#objects > 0 or type(ex[1]) == "table") and "object" or "kill"
+                local hasAny = type(ex[1]) == "table" and next(ex[1]) ~= nil or (#npcs + #objects) > 0
+                if #points > 0 or hasAny then
+                    result[#result + 1] = { name = ex[3] or info.name, kind = kind, points = points,
+                        elsewhere = #points == 0 and hasAny }
+                end
+            end
+        end
     end
     return result
 end

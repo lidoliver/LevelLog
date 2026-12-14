@@ -23,3 +23,6 @@ Data\MapData.lua
 Art.lua
 Theme.lua
 UI.lua
+QuestTracker.lua
+WorldMapPins.lua
+WorldMapPins.xml

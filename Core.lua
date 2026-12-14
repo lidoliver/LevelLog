@@ -93,6 +93,10 @@ ns.On("ADDON_LOADED", function(name)
     if db.settings.showOutleveled == nil then db.settings.showOutleveled = false end
     if db.settings.cards == nil then db.settings.cards = true end -- card view on Zones/Dungeons
     if db.settings.zoneSort == nil then db.settings.zoneSort = "best" end
+    if db.settings.questTracker == nil then db.settings.questTracker = true end
+    if db.settings.trackedMapPins == nil then db.settings.trackedMapPins = true end
+    if db.settings.trackerCollapsed == nil then db.settings.trackerCollapsed = false end
+    if db.settings.trackerNumbers == nil then db.settings.trackerNumbers = false end
     db.settings.sort = db.settings.sort or {}
     ns.db = db
 
