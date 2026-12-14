@@ -171,7 +171,7 @@ function Zones.Evaluate(level, currentXP)
             and (dungeon and (settings.showDoneDungeons or not (outleveled or markedDone))
                 or (not dungeon and (settings.showOutleveled or not outleveled)))
         local count, questXP, killXP, unknownXP, minutes = 0, 0, 0, 0, 0
-        local later, group, nowLevels = 0, 0, {}
+        local later, group, nowLevels, nowLevelSum, activeQuests = 0, 0, {}, 0, 0
         if listed then
             for _, questId in ipairs(zone.quests) do
                 local info = Quests.Info(questId, level)
@@ -184,6 +184,8 @@ function Zones.Evaluate(level, currentXP)
                             or Quests.Stage(info, level)
                         if stage == "now" then
                             count = count + 1
+                            nowLevelSum = nowLevelSum + info.level
+                            if status == "active" then activeQuests = activeQuests + 1 end
                             if info.xp then questXP = questXP + info.xp else unknownXP = unknownXP + 1 end
                             killXP = killXP + info.killXP
                             minutes = minutes + Tracker.QuestMinutes(info)
@@ -220,7 +222,7 @@ function Zones.Evaluate(level, currentXP)
                 fit = "good"
             end
 
-            rows[#rows + 1] = {
+            local row = {
                 areaId = areaId,
                 name = Source.ZoneName(areaId),
                 dungeon = dungeon,
@@ -229,6 +231,8 @@ function Zones.Evaluate(level, currentXP)
                 bandSource = gameBand and "game" or (band == questBand and "quests" or "mobs"),
                 mobBand = mobBand,
                 quests = count,
+                activeQuests = activeQuests,
+                avgQuestLevel = count > 0 and (nowLevelSum / count) or ((band.low + band.high) / 2),
                 later = later,       -- quests for a later visit (orange/red, or not yet)
                 group = group,       -- elite quests, not counted as solo levelling
                 backAt = BackAt(nowLevels),
@@ -243,24 +247,72 @@ function Zones.Evaluate(level, currentXP)
                 levels = Rules.LevelsFromXP(level, currentXP or 0, totalXP, maxLevel),
                 fit = fit,
             }
+            row.score = Zones.Score(row, level)
+            rows[#rows + 1] = row
         end
     end
 
-    -- Recommend the zones with the most XP left among the good ones.
-    table.sort(rows, function(a, b) return a.totalXP > b.totalXP end)
-    local recommended = 0
+    table.sort(rows, Zones.ByOptimal)
+    local zoneRank, dungeonRank = 0, 0
     for _, row in ipairs(rows) do
-        if row.fit == "good" and recommended < RECOMMEND_COUNT then -- zones only, never dungeons
-            row.recommended = true
-            recommended = recommended + 1
+        if row.fit == "good" then
+            zoneRank = zoneRank + 1
+            row.rank = zoneRank
+            row.recommended = zoneRank <= RECOMMEND_COUNT
+            row.best = zoneRank == 1
+        elseif row.fit == "dungeon" then
+            dungeonRank = dungeonRank + 1
+            row.rank = dungeonRank
+            row.best = dungeonRank == 1
         end
     end
-
-    table.sort(rows, Zones.ByLevel)
     return rows
 end
 
----Default order: by zone level, then name.
+---How good a zone is to level in right now: combines XP/hour, quest pool staying power
+---(diminishing returns so tiny zones don't beat real hubs and huge green zones don't drown out
+---sharper on-level ones), alignment of remaining quests to your level, and a small nudge when
+---you already have active quests in the zone.
+---@param row table
+---@param level integer
+---@return number
+function Zones.Score(row, level)
+    if row.quests <= 0 then return 0 end
+    -- Always use the remaining-quests rate (already scaled to your pace), not past measured XP/h,
+    -- so standing around/exploring or burst turn-ins don't skew zone rankings.
+    local rate = row.xpPerHour
+    local volume
+    if row.dungeon then
+        volume = row.quests / (row.quests + 3)
+    else
+        volume = (row.levels / (row.levels + 0.7)) * (row.quests / (row.quests + 8))
+    end
+    local diff = row.avgQuestLevel - level
+    local levelFit = 1
+    if diff < -1 then
+        levelFit = math.max(0.45, 1 - 0.09 * (-1 - diff))
+    elseif diff > 0.5 then
+        levelFit = math.max(0.65, 1 - 0.10 * (diff - 0.5))
+    end
+    local momentum = 1 + math.min(0.08, (row.activeQuests or 0) * 0.02)
+    return rate * volume * levelFit * momentum
+end
+
+---Optimal order: best fit tier first, then highest score (or soonest return level for "later").
+function Zones.ByOptimal(a, b)
+    local fa, fb = Zones.FIT_ORDER[a.fit] or 9, Zones.FIT_ORDER[b.fit] or 9
+    if fa ~= fb then return fa < fb end
+    if a.fit == "later" then
+        local ba, bb = a.backAt or 999, b.backAt or 999
+        if ba ~= bb then return ba < bb end
+        if (a.later or 0) ~= (b.later or 0) then return (a.later or 0) > (b.later or 0) end
+    elseif (a.score or 0) ~= (b.score or 0) then
+        return (a.score or 0) > (b.score or 0)
+    end
+    return Zones.ByLevel(a, b)
+end
+
+---Order by zone level, then name.
 function Zones.ByLevel(a, b)
     if a.band.low ~= b.band.low then return a.band.low < b.band.low end
     if a.band.high ~= b.band.high then return a.band.high < b.band.high end
@@ -418,8 +470,7 @@ function Zones.NextZone(progress, rows)
     local best
     for _, row in ipairs(rows or Zones.Evaluate(level, 0)) do
         if row.areaId ~= progress.areaId and not row.dungeon and row.fit == "good" then
-            if not best or (row.recommended and not best.recommended)
-                or (row.recommended == best.recommended and row.totalXP > best.totalXP) then
+            if not best or Zones.ByOptimal(row, best) then
                 best = row
             end
         end
@@ -451,7 +502,7 @@ ns.AddCommand("zones", "best zones for your level (or: /ll zones 25)", function(
     level = math.max(1, math.min(level, GetMaxPlayerLevel()))
     local rows = Zones.Evaluate(level, level == myLevel and UnitXP("player") or 0)
 
-    ns.Print(("Zones for level %d, by level (* = recommended):"):format(level))
+    ns.Print(("Zones for level %d, best first (* = top pick):"):format(level))
     local shown, dungeons = 0, {}
     for _, r in ipairs(rows) do
         if r.fit == "dungeon" then

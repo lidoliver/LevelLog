@@ -15,6 +15,7 @@ UnitLevel = UnitLevel or function() return 1 end -- QuestXP asks about dungeon q
 UnitRace = function() if os.getenv("FACTION") == "Horde" then return "Orc", "Orc", 2 end return "Human", "Human", 1 end
 UnitClass = function() return "Warrior", "WARRIOR", 1 end
 GetMaxPlayerLevel = function() return 60 end
+IsInInstance = function() return false end
 C_Timer = { NewTicker = function() end, After = function() end }
 strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 SlashCmdList = {}

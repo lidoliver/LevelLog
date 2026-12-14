@@ -21,4 +21,5 @@ Map.lua
 Chains.lua
 Data\MapData.lua
 Art.lua
+Theme.lua
 UI.lua

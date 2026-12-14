@@ -92,6 +92,7 @@ ns.On("ADDON_LOADED", function(name)
     if db.settings.showDoneDungeons == nil then db.settings.showDoneDungeons = false end
     if db.settings.showOutleveled == nil then db.settings.showOutleveled = false end
     if db.settings.cards == nil then db.settings.cards = true end -- card view on Zones/Dungeons
+    if db.settings.zoneSort == nil then db.settings.zoneSort = "best" end
     db.settings.sort = db.settings.sort or {}
     ns.db = db
 

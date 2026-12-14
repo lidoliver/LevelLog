@@ -12,7 +12,7 @@ quest's time = its estimated kills x your seconds per kill + your fixed time per
 Requires: QuestieDB. Early development, see [ROADMAP.md](ROADMAP.md).
 
 ## Commands
-- `/ll` opens the window (Zones and Quests tabs, plan for another level with the arrows).
+- `/ll` opens the window on the quests of the zone or dungeon you're in (plan for another level with the arrows).
 - `/ll quests` opens the window on the quests of the zone you're in.
 - Keybinds: Options > Keybindings > LevelLog (open/close, quests in this zone).
 - In the window: click a column title to sort, click a zone to see its quests, click a quest for
@@ -28,6 +28,8 @@ Requires: QuestieDB. Early development, see [ROADMAP.md](ROADMAP.md).
   or the hand-in once it's done), XP and where you are in the chain. Click one for its details:
   the whole chain, start and hand-in, a map with where the objectives are, and the rewards.
 - Dungeons have their own tab.
+- The look: picture tabs across the top, dark wood lists, gold frames, and each quest's Details on
+  parchment like the game's own quest page. Only the game's own art is used.
 - Quest XP is what Forever really pays: LevelLog reads rewards from your quest log and quest
   windows, and asks the game about dungeon quests near your level and the zone you open
   (Forever gives dungeon quests more than the classic numbers); the rest are scaled.

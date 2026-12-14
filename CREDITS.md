@@ -41,6 +41,16 @@
   differ from Dungeon Journal's `INV_Misc_Book_09`)
   (reward item border, tinted by quality); reward item icons from the game per item. How Blizzard's
   `ProfessionsRankBarTemplate` layers its bar was read for reference; `Art.lua` is our own code.
+  The window's theme (`Theme.lua`) draws only game art by atlas name: `questlog-reward-top-frame`
+  (wood bands), `QuestDetailsBackgrounds` (parchment), `questlog-frame` (gold frames, cut in nine
+  pieces by our own code), `banner-smallfiligree`, `campaign_headericon_open/closed`,
+  `questlog-icon-checkmark-yellow`, the Group Finder pictures `groupfinder-button-questing`,
+  `-dungeons`, `-custom-pve`, `-scenarios` and `-delves` (tabs), and the `ObjectiveFont` style.
+  Blizzard's `QuestMapFrame.xml` was read for which art and fonts its quest log uses.
+- **OneMoreQuest** by Vidlec (https://github.com/Vidlec/OneMoreQuest, GPL-3.0): inspiration for the
+  window's look only: dark wood lists, zone bars on the quest page's wood strip, gold frames, a
+  parchment quest page and picture tabs from the Group Finder. Its files were read to see which game
+  art it draws; none of its code, images or data are used, and `Theme.lua` is written from scratch.
 
 - **WoW Forever client tables** (Blizzard's game data), build 1.60.1.71139, as exported by
   **wago.tools** (https://wago.tools/db2): `WorldMapOverlay`, `WorldMapOverlayTile`, `Map`,

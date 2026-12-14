@@ -166,19 +166,57 @@ function Source.ZoneName(areaId)
     return dungeon and dungeon[1] or ("Zone " .. areaId)
 end
 
----The area the player is standing in, as a QuestieDB zone id (or nil).
+---QuestieDB only maps a dungeon's first floor: try the other floors of the same map group.
+local function AreaFromMapGroup(uiMapID)
+    local group = C_Map.GetMapGroupID(uiMapID)
+    if not group then return nil end
+    for _, member in ipairs(C_Map.GetMapGroupMembersInfo(group) or {}) do
+        local areaId = Source.uiMapToArea[member.mapID]
+        if areaId then return areaId end
+    end
+    return nil
+end
+
+local dungeonByName -- [localized name] = areaId, built on first use
+---Inside an instance with no usable map: find the dungeon by the instance's name.
+local function AreaFromInstanceName()
+    local inInstance = IsInInstance()
+    if not inInstance then return nil end
+    if not dungeonByName then
+        dungeonByName = {}
+        for areaId in pairs(Source.dungeons) do
+            local name = C_Map.GetAreaInfo(areaId)
+            if name then dungeonByName[name:lower()] = areaId end
+        end
+    end
+    local name = GetInstanceInfo()
+    if not name then return nil end
+    name = name:lower()
+    return dungeonByName[name] or dungeonByName["the " .. name] or dungeonByName[name:gsub("^the ", "")]
+end
+
+---The area the player is standing in, as a QuestieDB zone id (or nil). Inside a dungeon this is
+---the dungeon, on any of its floors.
 ---@return number?
 function Source.CurrentZone()
     local uiMapID = C_Map.GetBestMapForUnit("player")
+    local areaId
     -- Walk up from a subzone/floor map to its zone map.
     for _ = 1, 4 do
-        if not uiMapID then return nil end
+        if not uiMapID then break end
         local info = C_Map.GetMapInfo(uiMapID)
-        if not info then return nil end
-        if info.mapType == Enum.UIMapType.Zone or info.mapType == Enum.UIMapType.Dungeon then break end
+        if not info then break end
+        if info.mapType == Enum.UIMapType.Dungeon then
+            areaId = Source.uiMapToArea[uiMapID] or AreaFromMapGroup(uiMapID)
+            break
+        end
+        if info.mapType == Enum.UIMapType.Zone then
+            areaId = Source.uiMapToArea[uiMapID]
+            break
+        end
         uiMapID = info.parentMapID
     end
-    local areaId = uiMapID and Source.uiMapToArea[uiMapID]
+    areaId = areaId or AreaFromInstanceName()
     return areaId and Source.ParentZone(areaId) or nil
 end
 

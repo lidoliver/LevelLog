@@ -49,6 +49,26 @@
       game; reputation from QuestieDB), objective camp names in the map legend, "< Back" returns
       to the tab you came from.
 - [ ] **Tested in game** (Oliver): Quest log tab and rewards
+- [x] Quest log tab looks like the game's quest log (Oliver, 2026-12-13): your own log headers (fold
+      with +/-, remembered), difficulty-coloured titles with a check when done, objective lines with
+      a dash, then "Go to:" or "Ready for turn-in:"; chain step and XP on the right; quest log
+      background. Column sorting dropped on this tab (the game's order instead).
+- [ ] **Tested in game** (Oliver): new quest log look
+
+## Phase 5: the whole window themed (2026-12-13, look inspired by OneMoreQuest)
+- [x] `Theme.lua`: dark wood behind the lists, wood bands (list column headers, quest log zone
+      headers with the campaign fold icons), gold frames (cards: bronze / gold when recommended /
+      green where you are; zone banner; Details map and chain panel), soft gold hover with a gold edge.
+- [x] Picture tabs from the Group Finder across the top (open tab in colour with a gold line, others
+      dimmed; Quest log shows "12/25"); Blizzard's bottom tabs removed. Window 64 px taller.
+- [x] Details is a quest page: wood strip with title and facts, filigree, parchment below with ink
+      text (names in blue ink), engraved rule, map and chain in gold frames.
+- [ ] **Tested in game** (Oliver): restart the game (new file `Theme.lua`), check every tab
+- [x] Opening the window (keybind or `/ll`) shows the Quests tab of the zone or dungeon you're in
+      (Oliver, 2026-12-13); unknown places keep the last tab. `Source.CurrentZone` now finds a dungeon on
+      any floor: QuestieDB maps only the first floor, so it tries the floor's map group, then the
+      instance's name. Offline: all 43 mapped dungeon maps resolve; floor and name fallbacks simulated.
+- [ ] **Tested in game** (Oliver): open in a zone, in a dungeon (also a lower floor, e.g. SM Library)
 - [x] No stutter on first open: quests are worked out in the background after login (4 ms per
       frame, Quests.WarmUp → LL_QUESTS_WARM), then the hidden window is built; dungeon XP
       lookups wait for the warm-up. Offline: one 200 ms freeze → ~53 frames of at most ~9 ms.
